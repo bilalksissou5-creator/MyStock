@@ -2,6 +2,9 @@
 // ============================================
 // صفحة سلة المحذوفات (Trash)
 // ✅ المنتجات والموردون وحركات المخزون
+// ✅ إضافة إيصالات البيع الملغاة
+// ✅ استعادة الإيصال عبر restore_receipt RPC
+// ✅ حذف الإيصال نهائياً مع عناصره وحركاته
 // ✅ بطاقة قريبة من بطاقة سجل المنتج
 // ✅ عرض اسم المستخدم الذي قام بالحذف
 // ✅ عرض الصورة والاسم والباركود والتاريخ والكمية
@@ -128,6 +131,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     const isProduct = item._table === 'products';
     const isSupplier = item._table === 'suppliers';
     const isMovement = item._table === 'stock_movements';
+    const isReceipt = item._table === 'receipts';
 
     let itemName = '';
     let barcode = '';
@@ -168,6 +172,16 @@ document.addEventListener('DOMContentLoaded', async () => {
                 alt="${escapeHTML(itemName)}"
                 style="width:100%;height:100%;object-fit:cover;">`
         : `<i class="fas fa-box"></i>`;
+
+    } else if (isReceipt) {
+      itemName = `${tr('rcpt_number', 'Receipt')} ${item.receipt_number || '—'}`;
+      barcode = item.receipt_number || '—';
+      quantity = item.total_qty;
+
+      // تاريخ إلغاء الإيصال
+      operationDate = item.deleted_at || item.created_at;
+
+      imageHtml = `<i class="fas fa-receipt"></i>`;
     }
 
     // اسم المستخدم الذي قام بالحذف
@@ -177,7 +191,6 @@ document.addEventListener('DOMContentLoaded', async () => {
         : tr('unknown_user', 'Unknown user');
 
     const safeDeletedByName = escapeHTML(deletedByName);
-
     const safeName = escapeHTML(itemName);
     const safeBarcode = escapeHTML(barcode);
     const displayDate = formatDate(operationDate);
@@ -282,7 +295,13 @@ document.addEventListener('DOMContentLoaded', async () => {
             ">
 
             <span style="overflow:hidden;text-overflow:ellipsis;">
-              <i class="fas ${isSupplier ? 'fa-phone' : 'fa-barcode'}"></i>
+              <i class="fas ${
+                isSupplier
+                  ? 'fa-phone'
+                  : isReceipt
+                    ? 'fa-receipt'
+                    : 'fa-barcode'
+              }"></i>
               ${safeBarcode}
             </span>
 
@@ -408,6 +427,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         productsRes,
         suppliersRes,
         movementsRes,
+        receiptsRes,
         profilesRes
       ] = await Promise.all([
 
@@ -426,6 +446,12 @@ document.addEventListener('DOMContentLoaded', async () => {
           .eq('organization_id', orgId)
           .not('deleted_at', 'is', null),
 
+        // جلب إيصالات البيع الملغاة
+        db.from('receipts')
+          .select('*')
+          .eq('organization_id', orgId)
+          .not('deleted_at', 'is', null),
+
         // جلب أسماء مستخدمي المؤسسة
         db.from('profiles')
           .select('id, full_name')
@@ -436,6 +462,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       if (productsRes.error) throw productsRes.error;
       if (suppliersRes.error) throw suppliersRes.error;
       if (movementsRes.error) throw movementsRes.error;
+      if (receiptsRes.error) throw receiptsRes.error;
       if (profilesRes.error) throw profilesRes.error;
 
       // إنشاء خريطة أسماء المستخدمين
@@ -457,6 +484,9 @@ document.addEventListener('DOMContentLoaded', async () => {
       const movements = (movementsRes.data || [])
         .map(i => ({ ...i, _table: 'stock_movements' }));
 
+      const receipts = (receiptsRes.data || [])
+        .map(i => ({ ...i, _table: 'receipts' }));
+
       products.sort((a, b) =>
         new Date(b.deleted_at) - new Date(a.deleted_at)
       );
@@ -469,10 +499,15 @@ document.addEventListener('DOMContentLoaded', async () => {
         new Date(b.deleted_at) - new Date(a.deleted_at)
       );
 
+      receipts.sort((a, b) =>
+        new Date(b.deleted_at) - new Date(a.deleted_at)
+      );
+
       if (
         products.length === 0 &&
         suppliers.length === 0 &&
-        movements.length === 0
+        movements.length === 0 &&
+        receipts.length === 0
       ) {
         listContainer.innerHTML = `
           <div class="trash-empty">
@@ -486,6 +521,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
       let html = '';
 
+      // المنتجات
       if (products.length > 0) {
         html += `
           <div class="trash-section-title">
@@ -499,6 +535,21 @@ document.addEventListener('DOMContentLoaded', async () => {
           .join('');
       }
 
+      // إيصالات البيع الملغاة
+      if (receipts.length > 0) {
+        html += `
+          <div class="trash-section-title">
+            <i class="fas fa-receipt"></i>
+            ${tr('trash_receipts', 'Cancelled Sales Receipts')}
+          </div>
+        `;
+
+        html += receipts
+          .map(r => renderTrashCard(r, userMap))
+          .join('');
+      }
+
+      // حركات المخزون
       if (movements.length > 0) {
         html += `
           <div class="trash-section-title">
@@ -512,6 +563,7 @@ document.addEventListener('DOMContentLoaded', async () => {
           .join('');
       }
 
+      // الموردون
       if (suppliers.length > 0) {
         html += `
           <div class="trash-section-title">
@@ -562,7 +614,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   };
 
   // ============================================
-  // استعادة الحركة وصف الفاتورة
+  // استعادة العناصر
   // ============================================
 
   window.restoreItem = async (
@@ -580,6 +632,31 @@ document.addEventListener('DOMContentLoaded', async () => {
     )) return;
 
     try {
+
+      // ==========================================
+      // استعادة إيصال البيع
+      // ==========================================
+
+      if (table === 'receipts') {
+
+        // الاستعادة تتم بالكامل داخل قاعدة البيانات
+        // وتعيد خصم الكميات من المنتجات الأصلية
+        const { error } = await db.rpc('restore_receipt', {
+          p_receipt_id: id
+        });
+
+        if (error) throw error;
+
+        alert('تمت استعادة الإيصال بنجاح.');
+
+        await loadTrash();
+        return;
+      }
+
+      // ==========================================
+      // استعادة حركة المخزون وصف الفاتورة
+      // ==========================================
+
       if (table === 'stock_movements') {
 
         // 1. جلب الحركة
@@ -759,7 +836,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     const allowedTables = [
       'products',
       'suppliers',
-      'stock_movements'
+      'stock_movements',
+      'receipts'
     ];
 
     if (!allowedTables.includes(table)) {

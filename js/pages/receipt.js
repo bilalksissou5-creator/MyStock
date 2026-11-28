@@ -1,7 +1,13 @@
+
 // ============================================
 // صفحة الإيصال (نمط سوبر ماركت)
-// ✅ دعم كامل للترجمة + إمكانية إلغاء الإيصال
+// ✅ دعم كامل للترجمة
+// ✅ إلغاء الإيصال بحذف منطقي
+// ✅ إرجاع الكمية إلى المنتجات الأصلية
+// ✅ الاحتفاظ بالإيصال وعناصره وحركات المخزون
+// ✅ عملية الإلغاء ذرية عبر Supabase RPC
 // ============================================
+
 document.addEventListener('DOMContentLoaded', async () => {
   const user = await requireAuth();
   if (!user) return;
@@ -21,10 +27,12 @@ document.addEventListener('DOMContentLoaded', async () => {
     return;
   }
 
+  // جلب الإيصال بشرط ألا يكون ملغى
   const { data: receipt, error } = await db
     .from('receipts')
     .select('*')
     .eq('id', receiptId)
+    .is('deleted_at', null)
     .single();
 
   if (error || !receipt) {
@@ -34,17 +42,28 @@ document.addEventListener('DOMContentLoaded', async () => {
     return;
   }
 
+  // جلب بيانات المنظمة
   const { data: org } = await db
     .from('organizations')
     .select('name, logo_url, logo_shape, show_org_name, currency_code, currency_symbol, show_currency')
     .eq('id', receipt.organization_id)
     .single();
 
-  const { data: items } = await db
+  // جلب عناصر الإيصال
+  const { data: items, error: itemsError } = await db
     .from('receipt_items')
     .select('*')
     .eq('receipt_id', receiptId)
     .order('created_at', { ascending: true });
+
+  if (itemsError) {
+    console.error('Receipt items error:', itemsError);
+
+    document.getElementById('receipt-content').innerHTML = `
+      <div class="alert alert-error">${tr('prod_detail_err')}</div>
+    `;
+    return;
+  }
 
   receipt.organizations = org;
 
@@ -54,28 +73,42 @@ document.addEventListener('DOMContentLoaded', async () => {
   });
 });
 
+
+// ============================================
+// عرض الإيصال
+// ============================================
 function renderReceipt({ receipt, items }) {
   const tr = (key) => (window.t ? window.t(key) : key);
   const lang = window.getCurrentLang ? window.getCurrentLang() : 'ar';
-  const localeMap = { ar: 'ar-MA', fr: 'fr-FR', en: 'en-US' };
+
+  const localeMap = {
+    ar: 'ar-MA',
+    fr: 'fr-FR',
+    en: 'en-US'
+  };
+
   const locale = localeMap[lang] || 'en-US';
 
   const container = document.getElementById('receipt-content');
-
   const org = receipt.organizations;
 
   const totalValue = Number(receipt.total_value ?? 0);
 
   const date = new Date(receipt.created_at);
   const dateStr = date.toLocaleDateString(locale);
-  const timeStr = date.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' });
+  const timeStr = date.toLocaleTimeString(locale, {
+    hour: '2-digit',
+    minute: '2-digit'
+  });
 
   const logoShape = org?.logo_shape || 'circle';
   const showOrgName = org?.show_org_name !== false;
 
   const currencySymbol = org?.currency_symbol || '';
   const showCurrency = org?.show_currency !== false;
-  const fmtCurrency = (v) => CurrencyUtils.formatCurrency(v, currencySymbol, showCurrency);
+
+  const fmtCurrency = (v) =>
+    CurrencyUtils.formatCurrency(v, currencySymbol, showCurrency);
 
   container.innerHTML = `
     <div class="rc-logo-wrap">
@@ -92,7 +125,10 @@ function renderReceipt({ receipt, items }) {
 
     <div class="rc-divider"></div>
 
-    <div class="rc-receipt-num">${tr('rcpt_number')} <strong>${receipt.receipt_number}</strong></div>
+    <div class="rc-receipt-num">
+      ${tr('rcpt_number')}
+      <strong>${receipt.receipt_number}</strong>
+    </div>
 
     <div class="rc-divider-dashed"></div>
 
@@ -112,13 +148,19 @@ function renderReceipt({ receipt, items }) {
     <div class="rc-divider"></div>
 
     <div class="rc-total-row">
-      ${tr('rcpt_total')} <strong>${fmtCurrency(totalValue)}</strong>
+      ${tr('rcpt_total')}
+      <strong>${fmtCurrency(totalValue)}</strong>
     </div>
 
     <div class="rc-divider"></div>
 
-    <div class="rc-date">${tr('rcpt_date')} ${dateStr}</div>
-    <div class="rc-time">${tr('rcpt_time')} ${timeStr}</div>
+    <div class="rc-date">
+      ${tr('rcpt_date')} ${dateStr}
+    </div>
+
+    <div class="rc-time">
+      ${tr('rcpt_time')} ${timeStr}
+    </div>
 
     <div class="rc-divider-dashed"></div>
 
@@ -129,11 +171,15 @@ function renderReceipt({ receipt, items }) {
         <i class="fas fa-print"></i>
         <span>${tr('rcpt_print')}</span>
       </button>
-      
-      <!-- ✅ زر إلغاء الإيصال -->
-      <button type="button" id="btn-cancel-receipt" class="btn-secondary" 
-              style="background:#fee2e2; color:#dc2626; border-color:#fca5a5; width:100%; justify-content:center; margin-top: 10px;"
-              onclick="cancelReceipt('${receipt.id}')">
+
+      <!-- زر إلغاء الإيصال -->
+      <button
+        type="button"
+        id="btn-cancel-receipt"
+        class="btn-secondary"
+        style="background:#fee2e2; color:#dc2626; border-color:#fca5a5; width:100%; justify-content:center; margin-top:10px;"
+        onclick="cancelReceipt('${receipt.id}')"
+      >
         <i class="fas fa-trash-alt"></i>
         <span>${tr('rcpt_cancel')}</span>
       </button>
@@ -141,97 +187,68 @@ function renderReceipt({ receipt, items }) {
   `;
 }
 
+
 // ============================================
-// دالة إلغاء الإيصال وإرجاع المخزون
+// إلغاء الإيصال (حذف منطقي)
+// ============================================
+// لا نحذف الإيصال أو عناصره أو حركات المخزون.
+// لا نعدل المنتجات من JavaScript.
+// دالة قاعدة البيانات تتولى العملية كاملة.
 // ============================================
 async function cancelReceipt(receiptId) {
   const tr = (key) => (window.t ? window.t(key) : key);
-  
+
   if (!confirm(tr('rcpt_cancel_confirm'))) {
     return;
   }
 
   const btn = document.getElementById('btn-cancel-receipt');
+
   if (btn) {
     btn.disabled = true;
-    btn.innerHTML = `<i class="fas fa-spinner fa-spin"></i> <span>${tr('loading')}</span>`;
+    btn.innerHTML = `
+      <i class="fas fa-spinner fa-spin"></i>
+      <span>${tr('loading')}</span>
+    `;
   }
 
   try {
-    // 1. جلب تفاصيل الإيصال
-    const { data: receipt, error: rcptErr } = await db
-      .from('receipts')
-      .select('*')
-      .eq('id', receiptId)
-      .single();
+    // تنفيذ الإلغاء الذري عبر قاعدة البيانات
+    const { error } = await db.rpc('delete_receipt', {
+      p_receipt_id: receiptId
+    });
 
-    if (rcptErr) throw rcptErr;
-
-    // 2. جلب عناصر الإيصال
-    const { data: items, error: itemsErr } = await db
-      .from('receipt_items')
-      .select('product_id, qty')
-      .eq('receipt_id', receiptId);
-
-    if (itemsErr) throw itemsErr;
-
-    // 3. إرجاع الكمية للمنتج في المخزون
-    if (items && items.length > 0) {
-      for (const item of items) {
-        if (!item.product_id) continue;
-        
-        const { data: product } = await db
-          .from('products')
-          .select('qty')
-          .eq('id', item.product_id)
-          .single();
-
-        if (product) {
-          const newQty = Number(product.qty || 0) + Number(item.qty);
-          await db.from('products').update({ qty: newQty }).eq('id', item.product_id);
-        }
-      }
+    if (error) {
+      throw error;
     }
 
-    // 4. ✅ التعديل الجذري: حذف حركات المخزون المرتبطة بهذا الإيصال فقط
-    await db.from('stock_movements').delete().eq('receipt_id', receiptId);
-
-    // 5. حذف عناصر الإيصال
-    const { error: delItemsErr } = await db.from('receipt_items').delete().eq('receipt_id', receiptId);
-    if (delItemsErr) throw delItemsErr;
-
-    // 6. حذف الإيصال نفسه
-    const { error: delRcptErr } = await db.from('receipts').delete().eq('id', receiptId);
-    if (delRcptErr) throw delRcptErr;
-
-    // 7. تنظيف تقارير اليومية
-    const { data: reports } = await db
-      .from('daily_reports')
-      .select('id, receipt_ids')
-      .eq('organization_id', receipt.organization_id)
-      .contains('receipt_ids', [receiptId]);
-
-    if (reports && reports.length > 0) {
-      for (const rep of reports) {
-        const updatedIds = rep.receipt_ids.filter(id => id !== receiptId);
-        await db.from('daily_reports').update({ receipt_ids: updatedIds }).eq('id', rep.id);
-      }
-    }
-
-    // 8. نجاح العملية
+    // نجاح الإلغاء
     alert(tr('rcpt_cancelled'));
-    window.location.href = '/movements/list.html'; 
+
+    // العودة إلى قائمة الحركات
+    window.location.href = '/movements/list.html';
 
   } catch (err) {
     console.error('Cancel receipt error:', err);
-    alert(tr('prod_detail_err') + ' ' + err.message);
-    
+
+    alert(
+      tr('prod_detail_err') +
+      ' ' +
+      (err.message || '')
+    );
+
     if (btn) {
       btn.disabled = false;
-      btn.innerHTML = `<i class="fas fa-trash-alt"></i> <span>${tr('rcpt_cancel')}</span>`;
+      btn.innerHTML = `
+        <i class="fas fa-trash-alt"></i>
+        <span>${tr('rcpt_cancel')}</span>
+      `;
     }
   }
 }
 
-// تصدير الدالة لتكون متاحة لزر الـ HTML
+
+// ============================================
+// إتاحة الدالة لزر HTML
+// ============================================
 window.cancelReceipt = cancelReceipt;
