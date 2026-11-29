@@ -1,6 +1,7 @@
 // ============================================
 // الإشعارات
 // ✅ دعم إشعارات الهاتف مع صور مخصصة (Banner) + محرك ذكي لاختيار الصور
+// ✅ ربط الإشعارات بالعناصر عبر entity_type و entity_id
 // ============================================
 
 async function getUnreadCount() {
@@ -17,6 +18,9 @@ async function getUnreadCount() {
   return count ?? 0;
 }
 
+// ============================================
+// إنشاء إشعار لمستخدم واحد
+// ============================================
 async function createNotification({
   userId,
   orgId,
@@ -26,6 +30,8 @@ async function createNotification({
   link = null,
   userName = null,
   imageUrl = null,
+  entityType = null,
+  entityId = null,
 }) {
   const { error } = await db.from('notifications').insert({
     user_id: userId,
@@ -36,15 +42,21 @@ async function createNotification({
     link,
     user_name: userName,
     image_url: imageUrl,
+    entity_type: entityType,
+    entity_id: entityId,
   });
 
   if (error) {
     console.error('Notification error:', error);
     return false;
   }
+
   return true;
 }
 
+// ============================================
+// إرسال إشعار لجميع أعضاء المنظمة
+// ============================================
 async function notifyOrganization({
   orgId,
   title,
@@ -54,6 +66,8 @@ async function notifyOrganization({
   userName = null,
   excludeUserId = null,
   imageUrl = null,
+  entityType = null,
+  entityId = null,
 }) {
   const { data: members, error } = await db
     .from('profiles')
@@ -76,6 +90,8 @@ async function notifyOrganization({
       link,
       user_name: userName,
       image_url: imageUrl,
+      entity_type: entityType,
+      entity_id: entityId,
     }));
 
   if (notifications.length === 0) return true;
@@ -88,9 +104,13 @@ async function notifyOrganization({
     console.error('Bulk notification error:', insertError);
     return false;
   }
+
   return true;
 }
 
+// ============================================
+// تسجيل نشاط وإشعار أعضاء المنظمة
+// ============================================
 async function logActivity({
   orgId = null,
   title,
@@ -100,10 +120,13 @@ async function logActivity({
   userName = null,
   excludeUserId = null,
   imageUrl = null,
+  entityType = null,
+  entityId = null,
 }) {
   if (!orgId || !userName) {
     try {
       const { data: { user } } = await db.auth.getUser();
+
       if (user) {
         const { data: profile } = await db
           .from('profiles')
@@ -124,10 +147,22 @@ async function logActivity({
   if (!orgId) return false;
 
   return await notifyOrganization({
-    orgId, title, message, type, link, userName, excludeUserId, imageUrl
+    orgId,
+    title,
+    message,
+    type,
+    link,
+    userName,
+    excludeUserId,
+    imageUrl,
+    entityType,
+    entityId,
   });
 }
 
+// ============================================
+// تحديث عداد الإشعارات
+// ============================================
 async function updateNotifCounter() {
   const counter = document.getElementById('notif-count');
   if (!counter) return;
@@ -152,36 +187,40 @@ async function updateNotifCounter() {
 // ============================================
 function getSmartImage(notification) {
   const baseUrl = window.location.origin;
-  
+
   // 1. إذا كانت الصورة محددة يدوياً في قاعدة البيانات، استخدمها
   if (notification.image_url) return notification.image_url;
 
   const link = (notification.link || '').toLowerCase();
   const type = (notification.type || '').toLowerCase();
 
-  // 2. تحليل الرابط (link) لمعرفة نوع الإشعار
+  // 2. تحليل الرابط لمعرفة نوع الإشعار
   if (link.includes('/receipt') || link.includes('/out')) {
-    return baseUrl + '/assets/img/receipt-banner.png'; // صورة فاتورة البيع
+    return baseUrl + '/assets/img/receipt-banner.png';
   }
+
   if (link.includes('/invoice') || link.includes('/products/add')) {
-    return baseUrl + '/assets/img/product-banner.png'; // صورة فاتورة شراء/منتج
+    return baseUrl + '/assets/img/product-banner.png';
   }
+
   if (link.includes('/products')) {
-    return baseUrl + '/assets/img/product-banner.png'; // صورة منتج
+    return baseUrl + '/assets/img/product-banner.png';
   }
+
   if (link.includes('/worker') || link.includes('/member')) {
-    return baseUrl + '/assets/img/worker-banner.png'; // صورة عامل
+    return baseUrl + '/assets/img/worker-banner.png';
   }
+
   if (link.includes('/bank-card') || link.includes('/subscription')) {
-    return baseUrl + '/assets/img/payment-banner.png'; // صورة دفع/اشتراك
+    return baseUrl + '/assets/img/payment-banner.png';
   }
 
-  // 3. تحليل النوع (type) كخيار احتياطي
+  // 3. تحليل النوع كخيار احتياطي
   if (type === 'warning') {
-    return baseUrl + '/assets/img/warning-banner.png'; // صورة تحذير (مخزون منخفض)
+    return baseUrl + '/assets/img/warning-banner.png';
   }
 
-  // 4. الصورة الافتراضية (شعار التطبيق)
+  // 4. الصورة الافتراضية
   return baseUrl + '/assets/img/icon-512.png';
 }
 
@@ -216,9 +255,9 @@ function startNotifPolling() {
 
         try {
           const { data: { user } } = await db.auth.getUser();
-          
+
           if (user && payload.new && payload.new.user_id === user.id) {
-            
+
             if (typeof window.playNotificationAlerts === 'function') {
               window.playNotificationAlerts();
             }
@@ -227,18 +266,19 @@ function startNotifPolling() {
               try {
                 const reg = await navigator.serviceWorker.ready;
                 const baseUrl = window.location.origin;
-                
-                // ✅ استخدام المحرك الذكي لجلب الصورة تلقائياً
+
+                // استخدام المحرك الذكي لاختيار الصورة
                 const smartImage = getSmartImage(payload.new);
 
                 reg.showNotification(payload.new.title || 'إشعار جديد', {
                   body: payload.new.message || '',
-                  icon: baseUrl + '/assets/img/icon-192.png', // شعار التطبيق
-                  image: smartImage, // 🚀 الصورة التي اختارها النظام تلقائياً
-                  badge: baseUrl + '/assets/img/badge.png', // أيقونة صغيرة
+                  icon: baseUrl + '/assets/img/icon-192.png',
+                  image: smartImage,
+                  badge: baseUrl + '/assets/img/badge.png',
                   vibrate: [200, 100, 200],
                   data: { url: payload.new.link || '/' }
                 });
+
               } catch (err) {
                 console.warn('فشل إظهار إشعار النظام:', err);
               }

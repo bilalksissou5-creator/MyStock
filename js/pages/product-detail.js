@@ -8,6 +8,7 @@
 // ✅ ترجمة ديناميكية لأنواع الوحدة (قطعة، كغ، إلخ)
 // ✅ الحذف المنطقي (نقل العنصر لسلة المحذوفات)
 // ✅ إضافة زر "سجل المنتج" بجانب العنوان في الأعلى
+// ✅ ربط إشعار حذف المنتج بمعرّفه
 // ============================================
 
 document.addEventListener('DOMContentLoaded', async () => {
@@ -30,7 +31,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     return;
   }
 
-  // ✅ دالة لترجمة أنواع الوحدة ديناميكياً
+  // ترجمة أنواع الوحدة ديناميكياً
   function translateUnit(unit) {
     if (!unit) return '';
     const lang = window.getCurrentLang ? window.getCurrentLang() : 'ar';
@@ -60,7 +61,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     return;
   }
 
-  // ✅ جلب الباركود من جدول product_barcodes أو من خانة SKU كاحتياط
+  // جلب الباركود من جدول product_barcodes أو من SKU كاحتياط
   const { data: barcodes } = await db
     .from('product_barcodes')
     .select('barcode')
@@ -96,7 +97,6 @@ document.addEventListener('DOMContentLoaded', async () => {
   const lowStockThreshold = Number(product.low_stock_threshold ?? 10);
   const isLowStock = Number(product.qty ?? 0) <= lowStockThreshold;
 
-  // ✅ التعديل هنا: إضافة زر "سجل المنتج" في الهيدر
   main.innerHTML = `
     <div class="page-header" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
       <h2 style="margin: 0;">${tr('prod_detail_title')}</h2>
@@ -106,10 +106,8 @@ document.addEventListener('DOMContentLoaded', async () => {
       </button>
     </div>
 
-    <!-- ✅ الحاوية الرئيسية للتصميم الشبكي -->
     <div class="details-layout">
 
-      <!-- ✅ العمود الأول: بطاقة المنتج الأساسية -->
       <div class="main-col">
         <div class="product-card-detail">
 
@@ -162,7 +160,6 @@ document.addEventListener('DOMContentLoaded', async () => {
             </div>
             <div class="row">
               <span>${tr('prod_detail_unit')}</span>
-              <!-- ✅ استخدام دالة الترجمة هنا -->
               <strong class="edit-field" id="f-unit" data-value="${product.unit ?? ''}">${translateUnit(product.unit)}</strong>
             </div>
             <div class="row">
@@ -174,10 +171,8 @@ document.addEventListener('DOMContentLoaded', async () => {
         </div>
       </div>
 
-      <!-- ✅ العمود الثاني: بطاقات الإعدادات (سعر البيع + المخزون) -->
       <div class="side-col">
 
-        <!-- بطاقة سعر البيع -->
         <div class="product-card-detail">
           <div class="sell-price-section" style="border: none; padding-top: 0; margin-top: 0;">
             <h3 class="sell-price-title">
@@ -207,7 +202,6 @@ document.addEventListener('DOMContentLoaded', async () => {
           </div>
         </div>
 
-        <!-- بطاقة المخزون المنخفض + زر الحذف -->
         <div class="product-card-detail">
           <div class="sell-price-section" style="border: none; padding-top: 0; margin-top: 0;">
             <h3 class="sell-price-title">
@@ -221,7 +215,6 @@ document.addEventListener('DOMContentLoaded', async () => {
             </div>
           </div>
 
-          <!-- ✅ زر الحذف أصبح الآن داخل البطاقة الأخيرة -->
           <div style="margin-top: 20px; padding-top: 16px; border-top: 1px solid #f0f0f0;">
             <button class="btn-danger" id="delete-btn" style="width: 100%; display: flex; justify-content: center; gap: 8px;">
               <i class="fas fa-trash"></i>
@@ -239,7 +232,6 @@ document.addEventListener('DOMContentLoaded', async () => {
   // الوظائف التفاعلية
   // ============================================
 
-  // ✅ التعديل هنا: إضافة حدث لزر سجل المنتج
   const historyBtn = document.getElementById('history-btn');
   if (historyBtn) {
     historyBtn.addEventListener('click', () => {
@@ -328,7 +320,6 @@ document.addEventListener('DOMContentLoaded', async () => {
       id: productId,
       field,
       type,
-      // ✅ السطر السحري: تمرير دالة الترجمة لحقل الوحدة فقط
       displayFormatter: field === 'unit' ? translateUnit : null,
       onSave: async (savedField, newValue) => {
         if (savedField === 'qty' || savedField === 'price') recalcTotal();
@@ -453,7 +444,6 @@ document.addEventListener('DOMContentLoaded', async () => {
 
       console.log("زر الحذف يعمل! جاري التحديث...");
 
-      // استخدام التوقيت نفسه في الحذف وفي سجل العمليات
       const deletedAt = new Date().toISOString();
 
       const { error } = await db.from('products').update({
@@ -493,6 +483,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         console.error('فشل تسجيل حذف المنتج:', logError);
       }
 
+      // إشعار الحذف مرتبط بالمنتج عبر نوعه ومعرّفه
       if (typeof notifyOrganization === 'function' && profile?.organization_id) {
         await notifyOrganization({
           orgId: profile.organization_id,
@@ -501,6 +492,8 @@ document.addEventListener('DOMContentLoaded', async () => {
           type: 'danger',
           link: '/products/list.html',
           userName: profile.full_name || null,
+          entityType: 'product',
+          entityId: productId,
         });
       }
 

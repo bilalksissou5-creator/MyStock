@@ -1053,6 +1053,9 @@ const translations = {
     reports_print_date: 'تاريخ الطباعة',
     reports_error_loading: 'حدث خطأ أثناء تحميل التقرير',
 
+    trash_restore_notif_title: 'تمت الاستعادة',
+    trash_restore_notif_message: 'تمت استعادة {name} بنجاح.',
+
   },
 
   fr: {
@@ -2095,7 +2098,9 @@ const translations = {
     reports_period: 'Période',
     reports_print_date: "Date d'impression",
     reports_error_loading: 'Une erreur est survenue lors du chargement du rapport',
-    
+
+    trash_restore_notif_title: 'Élément restauré',
+    trash_restore_notif_message: '{name} a été restauré avec succès.',
   },
 
   en: {
@@ -3140,6 +3145,9 @@ const translations = {
     reports_period: 'Period',
     reports_print_date: 'Print Date',
     reports_error_loading: 'An error occurred while loading the report',
+
+    trash_restore_notif_title: 'Item restored',
+    trash_restore_notif_message: '{name} has been restored successfully.',
   },
 
   

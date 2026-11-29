@@ -237,6 +237,8 @@ document.addEventListener('DOMContentLoaded', async () => {
           type: 'danger',
           link: '/suppliers/list.html',
           userName: profile.full_name || null,
+          entityType: 'supplier',
+          entityId: supplierId,
         });
       }
 

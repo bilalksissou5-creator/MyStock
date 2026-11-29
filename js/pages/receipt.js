@@ -1,12 +1,15 @@
 
-// ============================================
-// صفحة الإيصال (نمط سوبر ماركت)
-// ✅ دعم كامل للترجمة
-// ✅ إلغاء الإيصال بحذف منطقي
-// ✅ إرجاع الكمية إلى المنتجات الأصلية
-// ✅ الاحتفاظ بالإيصال وعناصره وحركات المخزون
-// ✅ عملية الإلغاء ذرية عبر Supabase RPC
-// ============================================
+ // ============================================
+ // صفحة الإيصال (نمط سوبر ماركت)
+ // ✅ دعم كامل للترجمة
+ // ✅ إلغاء الإيصال بحذف منطقي
+ // ✅ إرجاع الكمية إلى المنتجات الأصلية
+ // ✅ الاحتفاظ بالإيصال وعناصره وحركات المخزون
+ // ✅ عملية الإلغاء ذرية عبر Supabase RPC
+ // ✅ ربط إشعار إلغاء الإيصال بنظام الإشعارات المركزي
+ // ============================================
+
+let currentReceipt = null;
 
 document.addEventListener('DOMContentLoaded', async () => {
   const user = await requireAuth();
@@ -42,6 +45,9 @@ document.addEventListener('DOMContentLoaded', async () => {
     return;
   }
 
+  // الاحتفاظ ببيانات الإيصال لاستخدامها عند الإلغاء
+  currentReceipt = receipt;
+
   // جلب بيانات المنظمة
   const { data: org } = await db
     .from('organizations')
@@ -72,7 +78,6 @@ document.addEventListener('DOMContentLoaded', async () => {
     items: items ?? [],
   });
 });
-
 
 // ============================================
 // عرض الإيصال
@@ -113,9 +118,11 @@ function renderReceipt({ receipt, items }) {
   container.innerHTML = `
     <div class="rc-logo-wrap">
       <div class="rc-logo shape-${logoShape}">
-        ${org?.logo_url
-          ? `<img src="${org.logo_url}" alt="logo">`
-          : `<div class="rc-logo-placeholder"><i class="fas fa-boxes-stacked"></i></div>`}
+        ${
+          org?.logo_url
+            ? `<img src="${org.logo_url}" alt="logo">`
+            : `<div class="rc-logo-placeholder"><i class="fas fa-boxes-stacked"></i></div>`
+        }
       </div>
     </div>
 
@@ -133,16 +140,20 @@ function renderReceipt({ receipt, items }) {
     <div class="rc-divider-dashed"></div>
 
     <div class="rc-table">
-      ${items.length === 0 ? `
-        <div class="rc-empty">${tr('rcpt_no_items')}</div>
-      ` : items.map(item => `
-        <div class="rc-line">
-          <span class="rc-name">${item.product_name}</span>
-          <span class="rc-qty">${item.qty}</span>
-          <span class="rc-price">${fmtCurrency(item.price)}</span>
-          <span class="rc-total">${fmtCurrency(item.total)}</span>
-        </div>
-      `).join('')}
+      ${
+        items.length === 0
+          ? `
+            <div class="rc-empty">${tr('rcpt_no_items')}</div>
+          `
+          : items.map(item => `
+            <div class="rc-line">
+              <span class="rc-name">${item.product_name}</span>
+              <span class="rc-qty">${item.qty}</span>
+              <span class="rc-price">${fmtCurrency(item.price)}</span>
+              <span class="rc-total">${fmtCurrency(item.total)}</span>
+            </div>
+          `).join('')
+      }
     </div>
 
     <div class="rc-divider"></div>
@@ -187,7 +198,6 @@ function renderReceipt({ receipt, items }) {
   `;
 }
 
-
 // ============================================
 // إلغاء الإيصال (حذف منطقي)
 // ============================================
@@ -222,6 +232,43 @@ async function cancelReceipt(receiptId) {
       throw error;
     }
 
+    // ========================================
+    // إنشاء إشعار حذف الإيصال
+    // ========================================
+    // الإشعار مرتبط بمعرف الإيصال ونوعه
+    // حتى تتمكن عملية الاستعادة من تحديده.
+    // ========================================
+    try {
+      if (
+        typeof notifyOrganization === 'function' &&
+        currentReceipt?.organization_id
+      ) {
+        const { data: profile, error: profileError } = await db
+          .from('profiles')
+          .select('organization_id, full_name')
+          .eq('id', (await db.auth.getUser()).data.user.id)
+          .single();
+
+        if (profileError) {
+          console.error('Receipt notification profile error:', profileError);
+        }
+
+        await notifyOrganization({
+          orgId: currentReceipt.organization_id,
+          title: tr('rcpt_cancel'),
+          message: `${profile?.full_name || tr('prod_detail_user')} ${tr('rcpt_cancelled')} "${currentReceipt.receipt_number}"`,
+          type: 'danger',
+          link: '/movements/list.html',
+          userName: profile?.full_name || null,
+          entityType: 'receipt',
+          entityId: receiptId,
+        });
+      }
+    } catch (notificationError) {
+      // لا نلغي نجاح الإيصال إذا فشل إرسال الإشعار
+      console.error('Receipt notification error:', notificationError);
+    }
+
     // نجاح الإلغاء
     alert(tr('rcpt_cancelled'));
 
@@ -246,7 +293,6 @@ async function cancelReceipt(receiptId) {
     }
   }
 }
-
 
 // ============================================
 // إتاحة الدالة لزر HTML

@@ -2,15 +2,11 @@
 // ============================================
 // صفحة سلة المحذوفات (Trash)
 // ✅ المنتجات والموردون وحركات المخزون
-// ✅ إضافة إيصالات البيع الملغاة
-// ✅ استعادة الإيصال عبر restore_receipt RPC
-// ✅ حذف الإيصال نهائياً مع عناصره وحركاته
-// ✅ بطاقة قريبة من بطاقة سجل المنتج
-// ✅ عرض اسم المستخدم الذي قام بالحذف
-// ✅ عرض الصورة والاسم والباركود والتاريخ والكمية
-// ✅ استعادة صف الفاتورة من JSONB
-// ✅ إعادة حساب إجماليات الفاتورة
-// ✅ التحقق من نجاح عمليات Supabase
+// ✅ إيصالات البيع الملغاة
+// ✅ الاستعادة عبر Supabase RPC
+// ✅ إشعار استعادة لجميع أعضاء المنظمة
+// ✅ دعم الترجمة AR / FR / EN عبر i18n.js
+// ✅ الحفاظ على الحذف النهائي وتصميم البطاقات
 // ============================================
 
 document.addEventListener('DOMContentLoaded', async () => {
@@ -113,6 +109,33 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
 
   // ============================================
+  // تجهيز نص إشعار الاستعادة المترجم
+  // ============================================
+
+  function getRestoreNotification(itemName) {
+    const title = tr(
+      'trash_restore_notif_title',
+      'Item restored'
+    );
+
+    const messageTemplate = tr(
+      'trash_restore_notif_message',
+      '{name} has been restored successfully.'
+    );
+
+    const message = messageTemplate.replace(
+      /\{name\}/g,
+      String(itemName || '')
+    );
+
+    return {
+      p_title: title,
+      p_message: message,
+      p_link: '/trash.html'
+    };
+  }
+
+  // ============================================
   // إغلاق القوائم المنسدلة
   // ============================================
 
@@ -178,13 +201,11 @@ document.addEventListener('DOMContentLoaded', async () => {
       barcode = item.receipt_number || '—';
       quantity = item.total_qty;
 
-      // تاريخ إلغاء الإيصال
       operationDate = item.deleted_at || item.created_at;
 
       imageHtml = `<i class="fas fa-receipt"></i>`;
     }
 
-    // اسم المستخدم الذي قام بالحذف
     const deletedByName =
       item.deleted_by && userMap.has(item.deleted_by)
         ? userMap.get(item.deleted_by)
@@ -446,13 +467,11 @@ document.addEventListener('DOMContentLoaded', async () => {
           .eq('organization_id', orgId)
           .not('deleted_at', 'is', null),
 
-        // جلب إيصالات البيع الملغاة
         db.from('receipts')
           .select('*')
           .eq('organization_id', orgId)
           .not('deleted_at', 'is', null),
 
-        // جلب أسماء مستخدمي المؤسسة
         db.from('profiles')
           .select('id, full_name')
           .eq('organization_id', orgId)
@@ -465,7 +484,6 @@ document.addEventListener('DOMContentLoaded', async () => {
       if (receiptsRes.error) throw receiptsRes.error;
       if (profilesRes.error) throw profilesRes.error;
 
-      // إنشاء خريطة أسماء المستخدمين
       const userMap = new Map();
 
       (profilesRes.data || []).forEach(p => {
@@ -521,7 +539,6 @@ document.addEventListener('DOMContentLoaded', async () => {
 
       let html = '';
 
-      // المنتجات
       if (products.length > 0) {
         html += `
           <div class="trash-section-title">
@@ -535,7 +552,6 @@ document.addEventListener('DOMContentLoaded', async () => {
           .join('');
       }
 
-      // إيصالات البيع الملغاة
       if (receipts.length > 0) {
         html += `
           <div class="trash-section-title">
@@ -549,7 +565,6 @@ document.addEventListener('DOMContentLoaded', async () => {
           .join('');
       }
 
-      // حركات المخزون
       if (movements.length > 0) {
         html += `
           <div class="trash-section-title">
@@ -563,7 +578,6 @@ document.addEventListener('DOMContentLoaded', async () => {
           .join('');
       }
 
-      // الموردون
       if (suppliers.length > 0) {
         html += `
           <div class="trash-section-title">
@@ -614,7 +628,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   };
 
   // ============================================
-  // استعادة العناصر
+  // استعادة العناصر عبر Supabase RPC
   // ============================================
 
   window.restoreItem = async (
@@ -632,187 +646,106 @@ document.addEventListener('DOMContentLoaded', async () => {
     )) return;
 
     try {
+      // جلب اسم العنصر من البيانات المعروضة
+      let itemName = '';
+
+      if (table === 'receipts') {
+        const { data, error } = await db
+          .from('receipts')
+          .select('receipt_number')
+          .eq('id', id)
+          .eq('organization_id', orgId)
+          .single();
+
+        if (error) throw error;
+
+        itemName = `${tr('rcpt_number', 'Receipt')} ${data.receipt_number || ''}`;
+
+      } else if (table === 'products' || table === 'suppliers') {
+        const { data, error } = await db
+          .from(table)
+          .select('name')
+          .eq('id', id)
+          .eq('organization_id', orgId)
+          .single();
+
+        if (error) throw error;
+
+        itemName = data.name || '';
+
+      } else if (table === 'stock_movements') {
+        const { data, error } = await db
+          .from('stock_movements')
+          .select('products(name)')
+          .eq('id', id)
+          .eq('organization_id', orgId)
+          .single();
+
+        if (error) throw error;
+
+        itemName = data.products?.name || tr(
+          'nav_movements',
+          'Stock Movement'
+        );
+
+      } else {
+        throw new Error('نوع السجل غير مسموح.');
+      }
+
+      const notification = getRestoreNotification(itemName);
+
+      let result;
 
       // ==========================================
       // استعادة إيصال البيع
       // ==========================================
 
       if (table === 'receipts') {
-
-        // الاستعادة تتم بالكامل داخل قاعدة البيانات
-        // وتعيد خصم الكميات من المنتجات الأصلية
-        const { error } = await db.rpc('restore_receipt', {
-          p_receipt_id: id
+        result = await db.rpc('restore_receipt_v2', {
+          p_receipt_id: id,
+          ...notification
         });
-
-        if (error) throw error;
-
-        alert('تمت استعادة الإيصال بنجاح.');
-
-        await loadTrash();
-        return;
-      }
 
       // ==========================================
       // استعادة حركة المخزون وصف الفاتورة
       // ==========================================
 
-      if (table === 'stock_movements') {
-
-        // 1. جلب الحركة
-        const { data: movement, error: movementError } = await db
-          .from('stock_movements')
-          .select('*')
-          .eq('id', id)
-          .eq('organization_id', orgId)
-          .single();
-
-        if (movementError) throw movementError;
-
-        if (!movement || !movement.deleted_at) {
-          throw new Error('السجل غير موجود في سلة المحذوفات.');
-        }
-
-        const movementQty = Number(movement.quantity);
-        const snapshot = movement.invoice_item_snapshot;
-
-        if (!Number.isFinite(movementQty) || movementQty <= 0) {
-          throw new Error('كمية الحركة غير صحيحة.');
-        }
-
-        // 2. جلب المنتج
-        const { data: prod, error: prodError } = await db
-          .from('products')
-          .select('id, qty, price')
-          .eq('id', movement.product_id)
-          .eq('organization_id', orgId)
-          .single();
-
-        if (prodError) throw prodError;
-
-        if (!prod) {
-          throw new Error('المنتج الأصلي غير موجود.');
-        }
-
-        // 3. إعادة صف الفاتورة
-        if (snapshot) {
-
-          if (
-            !snapshot.id ||
-            !snapshot.invoice_id ||
-            !snapshot.product_id
-          ) {
-            throw new Error('نسخة صف الفاتورة غير مكتملة.');
+      } else if (table === 'stock_movements') {
+        result = await db.rpc(
+          'restore_trash_stock_movement_v2',
+          {
+            p_movement_id: id,
+            p_organization_id: orgId,
+            ...notification
           }
+        );
 
-          const { data: invoice, error: invoiceError } = await db
-            .from('invoices')
-            .select('*')
-            .eq('id', snapshot.invoice_id)
-            .eq('organization_id', orgId)
-            .maybeSingle();
+      // ==========================================
+      // استعادة المنتجات والموردين
+      // ==========================================
 
-          if (invoiceError) throw invoiceError;
+      } else if (
+        table === 'products' ||
+        table === 'suppliers'
+      ) {
+        result = await db.rpc(
+          'restore_trash_entity_v2',
+          {
+            p_entity_type: table === 'products'
+              ? 'product'
+              : 'supplier',
 
-          if (!invoice) {
-            throw new Error('الفاتورة الأصلية غير موجودة.');
+            p_entity_id: id,
+            p_organization_id: orgId,
+            ...notification
           }
+        );
+      }
 
-          const { data: existingItem, error: existingError } = await db
-            .from('invoice_items')
-            .select('id')
-            .eq('id', snapshot.id)
-            .maybeSingle();
+      if (result?.error) throw result.error;
 
-          if (existingError) throw existingError;
-
-          if (existingItem) {
-            throw new Error('صف المنتج موجود بالفعل في الفاتورة.');
-          }
-
-          const { error: insertError } = await db
-            .from('invoice_items')
-            .insert(snapshot);
-
-          if (insertError) throw insertError;
-
-          const { error: invoiceUpdateError } = await db
-            .from('invoices')
-            .update({
-              deleted_at: null,
-              total_qty:
-                Number(invoice.total_qty || 0) +
-                Number(snapshot.qty || 0),
-
-              total_value:
-                Number(invoice.total_value || 0) +
-                Number(snapshot.total || 0)
-            })
-            .eq('id', invoice.id);
-
-          if (invoiceUpdateError) throw invoiceUpdateError;
-
-        } else if (movement.invoice_id) {
-          console.warn(
-            'No invoice snapshot available for movement:',
-            movement.id
-          );
-        }
-
-        // 4. إعادة الكمية إلى المنتج
-        const newQty =
-          Number(prod.qty || 0) + movementQty;
-
-        const { error: updateProductError } = await db
-          .from('products')
-          .update({ qty: newQty })
-          .eq('id', movement.product_id)
-          .eq('organization_id', orgId);
-
-        if (updateProductError) throw updateProductError;
-
-        // 5. استعادة الحركة
-        const { data: restored, error: restoreError } = await db
-          .from('stock_movements')
-          .update({
-            deleted_at: null,
-            deleted_by: null
-          })
-          .eq('id', id)
-          .eq('organization_id', orgId)
-          .not('deleted_at', 'is', null)
-          .select('id');
-
-        if (restoreError) throw restoreError;
-
-        if (!restored || restored.length === 0) {
-          throw new Error('تعذرت استعادة سجل الحركة.');
-        }
-
-      } else {
-
-        const allowedTables = ['products', 'suppliers'];
-
-        if (!allowedTables.includes(table)) {
-          throw new Error('نوع السجل غير مسموح.');
-        }
-
-        const { data: restored, error } = await db
-          .from(table)
-          .update({
-            deleted_at: null,
-            deleted_by: null
-          })
-          .eq('id', id)
-          .eq('organization_id', orgId)
-          .not('deleted_at', 'is', null)
-          .select('id');
-
-        if (error) throw error;
-
-        if (!restored || restored.length === 0) {
-          throw new Error('تعذرت استعادة السجل.');
-        }
+      if (result?.data && result.data.success !== true) {
+        throw new Error('لم يتم تأكيد نجاح عملية الاستعادة.');
       }
 
       alert('تمت استعادة البيانات بنجاح.');
