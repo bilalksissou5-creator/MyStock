@@ -1,6 +1,11 @@
 
 // ============================================
-// صفحة الإشعارات (مع تحديد متعدد وتأثير التمرير)
+// صفحة الإشعارات
+// ✅ تحديد متعدد
+// ✅ تأثير التمرير
+// ✅ الضغط المطول لتفعيل التحديد
+// ✅ تعليم الإشعار كمقروء عند فتحه
+// ✅ فتح صفحة تفاصيل العنصر عبر الرابط المحفوظ
 // ============================================
 
 document.addEventListener('DOMContentLoaded', async () => {
@@ -17,21 +22,17 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   const main = document.getElementById('main-content');
 
-  // تحديد اتجاه عنوان الصفحة حسب اللغة فقط
   const currentLang = window.getCurrentLang
     ? window.getCurrentLang()
     : (localStorage.getItem('app_lang') || 'ar');
 
   const isRTL = currentLang === 'ar';
 
-  // بناء الواجهة
   main.innerHTML = `
-    <!-- ترويسة عادية -->
     <div class="notifications-header">
       <h1>${tr('ntf_title')}</h1>
     </div>
 
-    <!-- ترويسة وضع التحديد -->
     <div class="notifications-selection-header" id="selection-header">
       <button type="button" id="cancel-selection-btn" class="selection-pill-btn">
         ${tr('ntf_cancel')}
@@ -53,7 +54,6 @@ document.addEventListener('DOMContentLoaded', async () => {
       <p style="text-align:center; color:#737373;">${tr('loading')}</p>
     </div>
 
-    <!-- شريط الإجراءات العائم أسفل الشاشة -->
     <div class="notifications-action-bar" id="notif-action-bar">
       <button type="button" id="mark-read-btn" class="action-bar-btn">
         <i class="fas fa-check-double"></i>
@@ -72,14 +72,17 @@ document.addEventListener('DOMContentLoaded', async () => {
     </div>
   `;
 
-  // محاذاة عنوان صفحة الإشعارات فقط
+  // ============================================
+  // محاذاة عنوان الصفحة
+  // ============================================
+
   const notificationsHeader = main.querySelector('.notifications-header');
 
   if (notificationsHeader) {
     notificationsHeader.style.direction = isRTL ? 'rtl' : 'ltr';
     notificationsHeader.style.textAlign = isRTL ? 'right' : 'left';
 
-    const headerTitle = notificationsHeader.querySelector('h2');
+    const headerTitle = notificationsHeader.querySelector('h1');
 
     if (headerTitle) {
       headerTitle.style.textAlign = isRTL ? 'right' : 'left';
@@ -89,9 +92,13 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   let currentNotifications = [];
   let selectionMode = false;
+
   const selectedIds = new Set();
 
+  // ============================================
   // عناصر DOM
+  // ============================================
+
   const selectionHeader = document.getElementById('selection-header');
   const centerText = document.getElementById('selection-center-text');
   const pillCount = document.getElementById('pill-count');
@@ -102,14 +109,13 @@ document.addEventListener('DOMContentLoaded', async () => {
   const deleteBtn = document.getElementById('delete-selected-btn');
   const markReadBtn = document.getElementById('mark-read-btn');
 
-  // حاوية التمرير الرئيسية
   const scrollContainer = document.querySelector('.main');
 
   await markAllAsSeen();
   await loadNotifications();
 
   // ============================================
-  // تأثير التمرير (تحويل الأزرار إلى كبسولات)
+  // تأثير التمرير
   // ============================================
 
   if (scrollContainer) {
@@ -122,14 +128,16 @@ document.addEventListener('DOMContentLoaded', async () => {
     });
   }
 
-  // ---- دوال الواجهة ----
+  // ============================================
+  // تحديث واجهة التحديد
+  // ============================================
 
   function updateSelectionUI() {
     const count = selectedIds.size;
 
     const template = tr('ntf_selected') || 'Selected: {n}';
-    centerText.textContent = template.replace('{n}', count);
 
+    centerText.textContent = template.replace('{n}', count);
     pillCount.textContent = count;
 
     if (count === currentNotifications.length && count > 0) {
@@ -139,8 +147,13 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
   }
 
+  // ============================================
+  // الدخول إلى وضع التحديد
+  // ============================================
+
   function enterSelectionMode(initialId = null) {
     selectionMode = true;
+
     document.body.classList.add('notif-selection-mode');
 
     if (scrollContainer) {
@@ -150,23 +163,38 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     if (initialId) {
       selectedIds.add(initialId);
-      const el = document.querySelector(`.notification-item[data-id="${initialId}"]`);
+
+      const el = document.querySelector(
+        `.notification-item[data-id="${initialId}"]`
+      );
+
       if (el) el.classList.add('selected');
     }
 
     updateSelectionUI();
+
     if (navigator.vibrate) navigator.vibrate(30);
   }
 
+  // ============================================
+  // الخروج من وضع التحديد
+  // ============================================
+
   function exitSelectionMode() {
     selectionMode = false;
+
     selectedIds.clear();
+
     document.body.classList.remove('notif-selection-mode');
 
     document.querySelectorAll('.notification-item.selected').forEach(el => {
       el.classList.remove('selected');
     });
   }
+
+  // ============================================
+  // تحديد / إلغاء تحديد إشعار
+  // ============================================
 
   function toggleSelection(id, item) {
     if (selectedIds.has(id)) {
@@ -184,7 +212,9 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
   }
 
-  // ---- أزرار الترويسة ----
+  // ============================================
+  // تحديد الكل
+  // ============================================
 
   selectAllBtn.addEventListener('click', () => {
     if (selectedIds.size === currentNotifications.length) {
@@ -209,32 +239,43 @@ document.addEventListener('DOMContentLoaded', async () => {
   cancelBtn.addEventListener('click', exitSelectionMode);
   cancelBtnBar.addEventListener('click', exitSelectionMode);
 
-  // ---- أزرار الشريط السفلي ----
+  // ============================================
+  // حذف الإشعارات المحددة
+  // ============================================
 
   deleteBtn.addEventListener('click', async () => {
     const count = selectedIds.size;
+
     if (count === 0) return;
 
-    const msg = (tr('ntf_confirm_delete') || 'Delete {n} notifications?').replace('{n}', count);
+    const msg = (
+      tr('ntf_confirm_delete') || 'Delete {n} notifications?'
+    ).replace('{n}', count);
+
     if (!confirm(msg)) return;
 
     deleteBtn.disabled = true;
 
     try {
+      const idsToRemove = Array.from(selectedIds);
+
       const { error } = await db
         .from('notifications')
         .delete()
-        .in('id', Array.from(selectedIds))
+        .in('id', idsToRemove)
         .eq('user_id', user.id);
 
       if (error) throw error;
 
-      currentNotifications = currentNotifications.filter(n => !selectedIds.has(n.id));
-
-      const idsToRemove = Array.from(selectedIds);
+      currentNotifications = currentNotifications.filter(
+        n => !selectedIds.has(n.id)
+      );
 
       idsToRemove.forEach(id => {
-        const el = document.querySelector(`.notification-item[data-id="${id}"]`);
+        const el = document.querySelector(
+          `.notification-item[data-id="${id}"]`
+        );
+
         if (el) el.remove();
       });
 
@@ -248,6 +289,7 @@ document.addEventListener('DOMContentLoaded', async () => {
           </div>
         `;
       }
+
     } catch (err) {
       alert((tr('prod_detail_err') || 'Error: ') + err.message);
     } finally {
@@ -255,27 +297,53 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
   });
 
+  // ============================================
+  // تعليم الإشعارات المحددة كمقروءة
+  // ============================================
+
   markReadBtn.addEventListener('click', async () => {
     const count = selectedIds.size;
+
     if (count === 0) return;
 
     markReadBtn.disabled = true;
 
     try {
+      const idsToUpdate = Array.from(selectedIds);
+
       const { error } = await db
         .from('notifications')
-        .update({ is_read: true, seen: true })
-        .in('id', Array.from(selectedIds))
+        .update({
+          is_read: true,
+          seen: true
+        })
+        .in('id', idsToUpdate)
         .eq('user_id', user.id);
 
       if (error) throw error;
 
       selectedIds.forEach(id => {
-        const el = document.querySelector(`.notification-item[data-id="${id}"]`);
+        const el = document.querySelector(
+          `.notification-item[data-id="${id}"]`
+        );
+
         if (el) el.classList.add('read', 'seen');
       });
 
+      currentNotifications = currentNotifications.map(n => {
+        if (selectedIds.has(n.id)) {
+          return {
+            ...n,
+            is_read: true,
+            seen: true
+          };
+        }
+
+        return n;
+      });
+
       exitSelectionMode();
+
     } catch (err) {
       alert((tr('prod_detail_err') || 'Error: ') + err.message);
     } finally {
@@ -283,11 +351,14 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
   });
 
-  // ---- الضغط المطول ----
+  // ============================================
+  // الضغط المطول
+  // ============================================
 
   function attachLongPress(item, id) {
     let timer = null;
-    let startX = 0, startY = 0;
+    let startX = 0;
+    let startY = 0;
     let moved = false;
     let longPressTriggered = false;
 
@@ -298,6 +369,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
       startX = point.clientX;
       startY = point.clientY;
+
       moved = false;
       longPressTriggered = false;
 
@@ -321,7 +393,10 @@ document.addEventListener('DOMContentLoaded', async () => {
 
       const point = e.touches ? e.touches[0] : e;
 
-      if (Math.abs(point.clientX - startX) > 10 || Math.abs(point.clientY - startY) > 10) {
+      if (
+        Math.abs(point.clientX - startX) > 10 ||
+        Math.abs(point.clientY - startY) > 10
+      ) {
         moved = true;
         cancel();
       }
@@ -331,22 +406,30 @@ document.addEventListener('DOMContentLoaded', async () => {
     item.addEventListener('touchmove', move, { passive: true });
     item.addEventListener('touchend', cancel);
     item.addEventListener('touchcancel', cancel);
-    item.addEventListener('mousedown', (e) => { if (e.button === 0) start(e); });
+
+    item.addEventListener('mousedown', (e) => {
+      if (e.button === 0) start(e);
+    });
+
     item.addEventListener('mousemove', move);
     item.addEventListener('mouseup', cancel);
     item.addEventListener('mouseleave', cancel);
 
     item._longPressCheck = () => {
-      const res = longPressTriggered;
+      const result = longPressTriggered;
       longPressTriggered = false;
-      return res;
+      return result;
     };
   }
 
-  // ---- تحميل الإشعارات ----
+  // ============================================
+  // تحميل الإشعارات
+  // ============================================
 
   async function loadNotifications() {
-    const lang = window.getCurrentLang ? window.getCurrentLang() : 'ar';
+    const lang = window.getCurrentLang
+      ? window.getCurrentLang()
+      : 'ar';
 
     const localeMap = {
       ar: 'ar-MA',
@@ -356,8 +439,20 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     const locale = localeMap[lang] || 'en-US';
 
-    const { data: { user: authUser } } = await db.auth.getUser();
+    const {
+      data: { user: authUser }
+    } = await db.auth.getUser();
+
     const container = document.getElementById('notifications-list');
+
+    if (!authUser) {
+      container.innerHTML = `
+        <div class="alert alert-error">
+          ${tr('prod_detail_err')}
+        </div>
+      `;
+      return;
+    }
 
     const { data, error } = await db
       .from('notifications')
@@ -367,7 +462,11 @@ document.addEventListener('DOMContentLoaded', async () => {
       .limit(50);
 
     if (error) {
-      container.innerHTML = `<div class="alert alert-error">${tr('prod_detail_err')} ${error.message}</div>`;
+      container.innerHTML = `
+        <div class="alert alert-error">
+          ${tr('prod_detail_err')} ${error.message}
+        </div>
+      `;
       return;
     }
 
@@ -388,27 +487,41 @@ document.addEventListener('DOMContentLoaded', async () => {
         info: 'fa-circle-info',
         success: 'fa-circle-check',
         warning: 'fa-triangle-exclamation',
-        danger: 'fa-circle-exclamation',
+        danger: 'fa-circle-exclamation'
       };
 
       const icon = icons[n.type] || icons.info;
+
       const time = formatTime(n.created_at, tr, locale);
+
       const seenClass = n.seen ? 'seen' : '';
       const readClass = n.is_read ? 'read' : '';
 
       return `
-        <div class="notification-item ${seenClass} ${readClass}" data-id="${n.id}">
+        <div
+          class="notification-item ${seenClass} ${readClass}"
+          data-id="${n.id}"
+          ${n.link ? 'data-has-link="true"' : ''}
+        >
           <div class="notification-icon ${n.type || 'info'}">
             <i class="fas ${icon}"></i>
           </div>
 
           <div class="notification-content">
             <div class="notification-title">
-              ${n.title}
-              ${n.user_name ? `<span class="notification-user">• ${n.user_name}</span>` : ''}
+              ${escapeNotificationText(n.title || '')}
+              ${
+                n.user_name
+                  ? `<span class="notification-user">• ${escapeNotificationText(n.user_name)}</span>`
+                  : ''
+              }
             </div>
 
-            ${n.message ? `<div class="notification-message">${n.message}</div>` : ''}
+            ${
+              n.message
+                ? `<div class="notification-message">${escapeNotificationText(n.message)}</div>`
+                : ''
+            }
 
             <div class="notification-time">${time}</div>
           </div>
@@ -440,6 +553,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (selectionMode) {
           e.preventDefault();
           e.stopPropagation();
+
           toggleSelection(id, item);
         } else {
           handleItemClick(id);
@@ -448,24 +562,97 @@ document.addEventListener('DOMContentLoaded', async () => {
     });
   }
 
-  async function handleItemClick(id) {
-    const { data } = await db
-      .from('notifications')
-      .select('link, is_read')
-      .eq('id', id)
-      .single();
+  // ============================================
+  // التحقق من رابط الإشعار
+  // ============================================
 
-    if (data && !data.is_read) {
-      await db.from('notifications').update({ is_read: true }).eq('id', id);
+  function getSafeNotificationLink(link) {
+    if (!link || typeof link !== 'string') return null;
 
-      const item = document.querySelector(`.notification-item[data-id="${id}"]`);
-      if (item) item.classList.add('read');
+    try {
+      const url = new URL(link, window.location.origin);
+
+      // السماح فقط بالروابط الداخلية لنفس الموقع
+      if (url.origin !== window.location.origin) {
+        return null;
+      }
+
+      return url.pathname + url.search + url.hash;
+
+    } catch (error) {
+      console.error('Invalid notification link:', error);
+      return null;
     }
+  }
 
-    if (data?.link) {
-      setTimeout(() => {
-        window.location.href = data.link;
-      }, 400);
+  // ============================================
+  // فتح الإشعار وصفحة تفاصيل العنصر
+  // ============================================
+
+  async function handleItemClick(id) {
+    try {
+      const { data, error } = await db
+        .from('notifications')
+        .select('link, is_read')
+        .eq('id', id)
+        .eq('user_id', user.id)
+        .single();
+
+      if (error) throw error;
+
+      if (!data) return;
+
+      // تعليم الإشعار كمقروء
+      if (!data.is_read) {
+        const { error: updateError } = await db
+          .from('notifications')
+          .update({
+            is_read: true,
+            seen: true
+          })
+          .eq('id', id)
+          .eq('user_id', user.id);
+
+        if (updateError) throw updateError;
+
+        const item = document.querySelector(
+          `.notification-item[data-id="${id}"]`
+        );
+
+        if (item) {
+          item.classList.add('read', 'seen');
+        }
+
+        currentNotifications = currentNotifications.map(n => {
+          if (n.id === id) {
+            return {
+              ...n,
+              is_read: true,
+              seen: true
+            };
+          }
+
+          return n;
+        });
+      }
+
+      // استخراج الرابط الآمن
+      const safeLink = getSafeNotificationLink(data.link);
+
+      // فتح صفحة التفاصيل
+      if (safeLink) {
+        setTimeout(() => {
+          window.location.href = safeLink;
+        }, 250);
+      }
+
+    } catch (err) {
+      console.error('Notification click error:', err);
+
+      alert(
+        (tr('prod_detail_err') || 'Error: ') +
+        (err.message || '')
+      );
     }
   }
 });
@@ -475,7 +662,9 @@ document.addEventListener('DOMContentLoaded', async () => {
 // ============================================
 
 async function markAllAsSeen() {
-  const { data: { user } } = await db.auth.getUser();
+  const {
+    data: { user }
+  } = await db.auth.getUser();
 
   if (!user) return;
 
@@ -487,15 +676,31 @@ async function markAllAsSeen() {
 }
 
 // ============================================
+// حماية النصوص المعروضة داخل HTML
+// ============================================
+
+function escapeNotificationText(value) {
+  return String(value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#039;');
+}
+
+// ============================================
 // تنسيق وقت الإشعار
 // ============================================
 
 function formatTime(iso, tr, locale) {
   const date = new Date(iso);
   const now = new Date();
+
   const diff = Math.floor((now - date) / 1000);
 
-  if (diff < 60) return tr('ntf_now');
+  if (diff < 60) {
+    return tr('ntf_now');
+  }
 
   if (diff < 3600) {
     return `${tr('ntf_min_ago')} ${Math.floor(diff / 60)} ${tr('ntf_min')}`;

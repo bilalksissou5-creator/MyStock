@@ -1,7 +1,41 @@
+
 // ============================================
 // الإشعارات
-// ✅ دعم إشعارات الهاتف مع صور مخصصة (Banner) + محرك ذكي لاختيار الصور
+// ✅ دعم إشعارات الهاتف مع صور مخصصة (Banner)
 // ✅ ربط الإشعارات بالعناصر عبر entity_type و entity_id
+// ✅ إنشاء روابط التفاصيل تلقائياً
+// ============================================
+
+// ============================================
+// إنشاء رابط تفاصيل الإشعار
+// ============================================
+
+function getNotificationDetailsLink(entityType, entityId, fallbackLink = null) {
+  if (!entityType || !entityId) {
+    return fallbackLink || null;
+  }
+
+  const id = encodeURIComponent(String(entityId));
+
+  const routes = {
+    products: `/products/detail.html?id=${id}`,
+    product: `/products/detail.html?id=${id}`,
+
+    suppliers: `/suppliers/detail.html?id=${id}`,
+    supplier: `/suppliers/detail.html?id=${id}`,
+
+    receipts: `/receipt.html?id=${id}`,
+    receipt: `/receipt.html?id=${id}`,
+
+    stock_movements: `/movements/list.html`,
+    stock_movement: `/movements/list.html`
+  };
+
+  return routes[String(entityType).toLowerCase()] || fallbackLink || null;
+}
+
+// ============================================
+// الحصول على عدد الإشعارات غير المقروءة
 // ============================================
 
 async function getUnreadCount() {
@@ -21,6 +55,7 @@ async function getUnreadCount() {
 // ============================================
 // إنشاء إشعار لمستخدم واحد
 // ============================================
+
 async function createNotification({
   userId,
   orgId,
@@ -33,13 +68,19 @@ async function createNotification({
   entityType = null,
   entityId = null,
 }) {
+  const detailsLink = getNotificationDetailsLink(
+    entityType,
+    entityId,
+    link
+  );
+
   const { error } = await db.from('notifications').insert({
     user_id: userId,
     organization_id: orgId,
     title,
     message,
     type,
-    link,
+    link: detailsLink,
     user_name: userName,
     image_url: imageUrl,
     entity_type: entityType,
@@ -57,6 +98,7 @@ async function createNotification({
 // ============================================
 // إرسال إشعار لجميع أعضاء المنظمة
 // ============================================
+
 async function notifyOrganization({
   orgId,
   title,
@@ -69,6 +111,12 @@ async function notifyOrganization({
   entityType = null,
   entityId = null,
 }) {
+  const detailsLink = getNotificationDetailsLink(
+    entityType,
+    entityId,
+    link
+  );
+
   const { data: members, error } = await db
     .from('profiles')
     .select('id')
@@ -87,7 +135,7 @@ async function notifyOrganization({
       title,
       message,
       type,
-      link,
+      link: detailsLink,
       user_name: userName,
       image_url: imageUrl,
       entity_type: entityType,
@@ -111,6 +159,7 @@ async function notifyOrganization({
 // ============================================
 // تسجيل نشاط وإشعار أعضاء المنظمة
 // ============================================
+
 async function logActivity({
   orgId = null,
   title,
@@ -163,6 +212,7 @@ async function logActivity({
 // ============================================
 // تحديث عداد الإشعارات
 // ============================================
+
 async function updateNotifCounter() {
   const counter = document.getElementById('notif-count');
   if (!counter) return;
@@ -185,16 +235,15 @@ async function updateNotifCounter() {
 // ============================================
 // 🧠 محرك اختيار الصورة الذكي
 // ============================================
+
 function getSmartImage(notification) {
   const baseUrl = window.location.origin;
 
-  // 1. إذا كانت الصورة محددة يدوياً في قاعدة البيانات، استخدمها
   if (notification.image_url) return notification.image_url;
 
   const link = (notification.link || '').toLowerCase();
   const type = (notification.type || '').toLowerCase();
 
-  // 2. تحليل الرابط لمعرفة نوع الإشعار
   if (link.includes('/receipt') || link.includes('/out')) {
     return baseUrl + '/assets/img/receipt-banner.png';
   }
@@ -215,18 +264,17 @@ function getSmartImage(notification) {
     return baseUrl + '/assets/img/payment-banner.png';
   }
 
-  // 3. تحليل النوع كخيار احتياطي
   if (type === 'warning') {
     return baseUrl + '/assets/img/warning-banner.png';
   }
 
-  // 4. الصورة الافتراضية
   return baseUrl + '/assets/img/icon-512.png';
 }
 
 // ============================================
-// ✅ التحديث الفوري (Realtime) + إشعارات النظام
+// التحديث الفوري (Realtime) + إشعارات النظام
 // ============================================
+
 let notifRealtimeChannel = null;
 
 function startNotifPolling() {
@@ -257,7 +305,6 @@ function startNotifPolling() {
           const { data: { user } } = await db.auth.getUser();
 
           if (user && payload.new && payload.new.user_id === user.id) {
-
             if (typeof window.playNotificationAlerts === 'function') {
               window.playNotificationAlerts();
             }
@@ -267,8 +314,13 @@ function startNotifPolling() {
                 const reg = await navigator.serviceWorker.ready;
                 const baseUrl = window.location.origin;
 
-                // استخدام المحرك الذكي لاختيار الصورة
                 const smartImage = getSmartImage(payload.new);
+
+                const notificationLink = getNotificationDetailsLink(
+                  payload.new.entity_type,
+                  payload.new.entity_id,
+                  payload.new.link
+                );
 
                 reg.showNotification(payload.new.title || 'إشعار جديد', {
                   body: payload.new.message || '',
@@ -276,7 +328,9 @@ function startNotifPolling() {
                   image: smartImage,
                   badge: baseUrl + '/assets/img/badge.png',
                   vibrate: [200, 100, 200],
-                  data: { url: payload.new.link || '/' }
+                  data: {
+                    url: notificationLink || '/'
+                  }
                 });
 
               } catch (err) {

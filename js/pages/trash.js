@@ -1,13 +1,14 @@
 
-// ============================================
-// صفحة سلة المحذوفات (Trash)
-// ✅ المنتجات والموردون وحركات المخزون
-// ✅ إيصالات البيع الملغاة
-// ✅ الاستعادة عبر Supabase RPC
-// ✅ إشعار استعادة لجميع أعضاء المنظمة
-// ✅ دعم الترجمة AR / FR / EN عبر i18n.js
-// ✅ الحفاظ على الحذف النهائي وتصميم البطاقات
-// ============================================
+ // ============================================
+ // صفحة سلة المحذوفات (Trash)
+ // ✅ المنتجات والموردون وحركات المخزون
+ // ✅ إيصالات البيع الملغاة
+ // ✅ الاستعادة عبر Supabase RPC
+ // ✅ إشعار استعادة لجميع أعضاء المنظمة
+ // ✅ إشعار الاستعادة يفتح صفحة تفاصيل العنصر
+ // ✅ دعم الترجمة AR / FR / EN عبر i18n.js
+ // ✅ الحفاظ على الحذف النهائي وتصميم البطاقات
+ // ============================================
 
 document.addEventListener('DOMContentLoaded', async () => {
   const user = await requireAuth();
@@ -109,10 +110,37 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
 
   // ============================================
+  // رابط صفحة تفاصيل العنصر بعد الاستعادة
+  // ============================================
+
+  function getRestoredItemLink(table, itemId, productId = null) {
+    const id = encodeURIComponent(String(itemId));
+
+    switch (table) {
+      case 'products':
+        return `/products/detail.html?id=${id}`;
+
+      case 'suppliers':
+        return `/suppliers/detail.html?id=${id}`;
+
+      case 'receipts':
+        return `/receipt.html?id=${id}`;
+
+      case 'stock_movements':
+        // لا نملك حالياً مساراً مؤكداً لصفحة تفاصيل الحركة.
+        // نفتح صفحة الحركات بدلاً من استخدام رابط غير موجود.
+        return '/movements/list.html';
+
+      default:
+        return '/trash.html';
+    }
+  }
+
+  // ============================================
   // تجهيز نص إشعار الاستعادة المترجم
   // ============================================
 
-  function getRestoreNotification(itemName) {
+  function getRestoreNotification(itemName, table, itemId, productId = null) {
     const title = tr(
       'trash_restore_notif_title',
       'Item restored'
@@ -128,10 +156,16 @@ document.addEventListener('DOMContentLoaded', async () => {
       String(itemName || '')
     );
 
+    const link = getRestoredItemLink(
+      table,
+      itemId,
+      productId
+    );
+
     return {
       p_title: title,
       p_message: message,
-      p_link: '/trash.html'
+      p_link: link
     };
   }
 
@@ -692,7 +726,13 @@ document.addEventListener('DOMContentLoaded', async () => {
         throw new Error('نوع السجل غير مسموح.');
       }
 
-      const notification = getRestoreNotification(itemName);
+      // تجهيز إشعار الاستعادة مع رابط صفحة التفاصيل
+      const notification = getRestoreNotification(
+        itemName,
+        table,
+        id,
+        productId
+      );
 
       let result;
 
