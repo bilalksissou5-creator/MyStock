@@ -1,0 +1,582 @@
+
+/* ============================================
+   MyStock - تقرير الأرباح
+   Reports Profit - Screen Design
+   مبني على تصميم تقرير إخراج المنتجات
+   ============================================ */
+
+.reports-wrapper {
+  width: 100% !important;
+  max-width: 1000px !important;
+  margin: 0 auto !important;
+  padding: 0 0 20px !important;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  box-sizing: border-box !important;
+}
+
+/* ============================================
+   بطاقة الفلاتر
+   ============================================ */
+
+.filters-card {
+  background: #ffffff;
+  border-radius: 16px;
+  padding: 20px;
+  border: 1px solid #e5e5e5;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.03);
+}
+
+.filters-title {
+  font-size: 16px;
+  font-weight: 700;
+  color: #171717;
+  margin-bottom: 16px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* ============================================
+   أزرار الفترة
+   ============================================ */
+
+.period-tabs {
+  display: flex;
+  background: #f5f5f5;
+  border-radius: 12px;
+  padding: 4px;
+  margin-bottom: 20px;
+  gap: 4px;
+  overflow-x: auto;
+}
+
+.period-tab {
+  flex: 1;
+  padding: 10px;
+  border-radius: 8px;
+  border: none;
+  background: transparent;
+  font-size: 14px;
+  font-weight: 600;
+  color: #737373;
+  cursor: pointer;
+  transition: all 0.2s;
+  white-space: nowrap;
+}
+
+.period-tab:hover {
+  color: #171717;
+}
+
+.period-tab.active {
+  background: #ffffff;
+  color: #171717;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+}
+
+/* ============================================
+   التقويم المخصص
+   ============================================ */
+
+.custom-date-range {
+  margin-bottom: 16px;
+}
+
+.custom-date-range label {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  color: #404040;
+  margin-bottom: 6px;
+}
+
+.custom-date-range input {
+  width: 100%;
+  padding: 12px 14px;
+  border: 1px solid #bbf7d0;
+  border-radius: 10px;
+  background: #ffffff;
+  font-size: 14px;
+  color: #15803d;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: center;
+  outline: none;
+}
+
+.custom-date-range input:focus {
+  border-color: #16a34a;
+  box-shadow: 0 0 0 3px rgba(22, 163, 74, 0.1);
+}
+
+/* ============================================
+   عرض الفترة المحددة
+   ============================================ */
+
+.date-range-display {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: #f0fdf4;
+  border: 1px solid #bbf7d0;
+  border-radius: 12px;
+  padding: 14px 16px;
+  font-size: 14px;
+  color: #15803d;
+  font-weight: 600;
+  justify-content: center;
+}
+
+.date-range-display i {
+  font-size: 16px;
+}
+
+/* ============================================
+   بطاقات ملخص الأرباح
+   ============================================ */
+
+.summary-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 12px;
+}
+
+.summary-card {
+  background: #ffffff;
+  border-radius: 16px;
+  padding: 20px;
+  border: 1px solid #e5e5e5;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.03);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.summary-label {
+  font-size: 13px;
+  color: #737373;
+  font-weight: 600;
+}
+
+.summary-value {
+  font-size: 28px;
+  font-weight: 800;
+  color: #16a34a;
+  direction: ltr;
+  text-align: start;
+}
+
+.summary-value.highlight {
+  color: #16a34a;
+}
+
+.summary-currency {
+  font-size: 16px;
+  font-weight: 700;
+  color: #16a34a;
+  margin-inline-start: 4px;
+}
+
+/* ============================================
+   بطاقة الجدول
+   ============================================ */
+
+.table-card {
+  background: #ffffff;
+  border-radius: 16px;
+  border: 1px solid #e5e5e5;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.03);
+  overflow: hidden;
+}
+
+.table-header {
+  padding: 20px 20px 0;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+
+.table-title {
+  font-size: 16px;
+  font-weight: 700;
+  color: #171717;
+}
+
+.table-wrapper {
+  width: 100%;
+  overflow-x: auto;
+  padding: 16px 0;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* ============================================
+   جدول الأرباح
+   ============================================ */
+
+.reports-table {
+  width: max-content;
+  min-width: 100%;
+  border-collapse: collapse;
+  table-layout: auto;
+}
+
+.reports-table thead th {
+  padding: 10px 14px;
+  text-align: start;
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  background: #171717;
+  color: #ffffff;
+  border-bottom: 2px solid #171717;
+  white-space: nowrap;
+}
+
+.reports-table tbody td {
+  padding: 8px 12px;
+  font-size: 12px;
+  color: #404040;
+  border-bottom: 1px solid #f0f0f0;
+  vertical-align: middle;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.reports-table tbody tr:nth-child(even) {
+  background: #fafafa;
+}
+
+.reports-table tbody tr:hover {
+  background: #f0fdf4;
+}
+
+/* ============================================
+   تنسيقات أعمدة التقرير
+   ============================================ */
+
+.time-cell {
+  font-weight: 700;
+  color: #16a34a;
+}
+
+.date-cell {
+  font-size: 11px;
+  color: #737373;
+}
+
+.user-cell {
+  font-weight: 600;
+}
+
+.product-cell {
+  font-weight: 800;
+  color: #2563eb;
+  font-size: 13px;
+}
+
+.qty-cell {
+  font-weight: 700;
+}
+
+.unit-cell {
+  font-weight: 700;
+}
+
+.price-cell {
+  font-weight: 600;
+}
+
+.total-cell {
+  font-weight: 800;
+  color: #16a34a;
+  font-size: 13px;
+}
+
+/* ربح كل عملية */
+.profit-cell {
+  font-weight: 900;
+  color: #16a34a !important;
+  font-size: 13px;
+  direction: ltr;
+  text-align: start;
+}
+
+/* ============================================
+   إجمالي الجدول
+   ============================================ */
+
+.reports-table tfoot td {
+  padding: 12px 12px;
+  font-size: 13px;
+  font-weight: 800;
+  color: #171717;
+  background: #f0f0f0;
+  border-top: 3px double #171717;
+  white-space: nowrap;
+}
+
+.footer-label {
+  text-align: end;
+  font-size: 13px;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+[dir="ltr"] .footer-label {
+  text-align: start;
+}
+
+.footer-total {
+  font-weight: 900;
+  font-size: 14px;
+  color: #171717;
+}
+
+.footer-total.highlight {
+  color: #16a34a;
+  font-size: 15px;
+}
+
+/* ============================================
+   العملة والأسعار
+   ============================================ */
+
+.currency-symbol {
+  font-size: 10px;
+  color: #a3a3a3;
+  font-weight: 500;
+  margin-inline-start: 2px;
+}
+
+.price-cell,
+.total-cell,
+.profit-cell {
+  direction: ltr;
+  text-align: start;
+}
+
+[dir="rtl"] .price-cell,
+[dir="rtl"] .total-cell,
+[dir="rtl"] .profit-cell {
+  text-align: right;
+}
+
+/* ============================================
+   زر الطباعة
+   ============================================ */
+
+.btn-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 9px 16px;
+  border: none;
+  border-radius: 8px;
+  background: #171717;
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.2s;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.btn-primary:hover {
+  background: #404040;
+}
+
+/* ============================================
+   ترقيم الصفحات والتنقل بين الفترات
+   ============================================ */
+
+.pagination {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 16px 20px;
+  border-top: 1px solid #f0f0f0;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.pagination-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.pagination-pages {
+  display: flex;
+  gap: 6px;
+}
+
+.pagination-btn {
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+  border: 1px solid #e5e5e5;
+  background: #ffffff;
+  color: #171717;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+  font-weight: 600;
+  transition: all 0.15s;
+}
+
+.pagination-btn:hover:not(:disabled) {
+  background: #f5f5f5;
+}
+
+.pagination-btn.active {
+  background: #171717;
+  color: #ffffff;
+  border-color: #171717;
+}
+
+.pagination-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.period-nav-btn {
+  background: #f0fdf4;
+  border-color: #bbf7d0;
+  color: #16a34a;
+}
+
+.period-nav-btn:hover:not(:disabled) {
+  background: #dcfce7;
+}
+
+.pagination-info {
+  font-size: 13px;
+  color: #737373;
+  font-weight: 600;
+}
+
+/* ============================================
+   حالة عدم وجود بيانات
+   ============================================ */
+
+.reports-empty {
+  padding: 60px 20px;
+  text-align: center;
+  color: #a3a3a3;
+}
+
+.reports-empty i {
+  font-size: 50px;
+  color: #e5e5e5;
+  margin-bottom: 16px;
+  display: block;
+}
+
+/* ============================================
+   الهواتف
+   ============================================ */
+
+@media screen and (max-width: 600px) {
+
+  .summary-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .summary-value {
+    font-size: 23px;
+  }
+
+  .period-tab {
+    font-size: 12px;
+    padding: 8px 4px;
+  }
+
+  .date-range-display {
+    font-size: 12px;
+    padding: 10px 12px;
+    flex-direction: column;
+    text-align: center;
+    gap: 6px;
+  }
+
+  .reports-table th,
+  .reports-table td {
+    padding: 8px;
+  }
+
+  .reports-table thead th {
+    font-size: 9px;
+    padding: 8px 6px;
+  }
+
+  .product-cell,
+  .user-cell {
+    font-size: 11px;
+  }
+
+  .time-cell,
+  .date-cell {
+    font-size: 10px;
+  }
+
+  .qty-cell,
+  .unit-cell,
+  .price-cell,
+  .total-cell,
+  .profit-cell {
+    font-size: 11px;
+  }
+
+  .table-header {
+    flex-wrap: wrap;
+  }
+
+  .pagination {
+    flex-direction: column;
+    align-items: center;
+    gap: 16px;
+  }
+
+  .pagination-info {
+    text-align: center;
+  }
+}
+
+/* ============================================
+   التابلت
+   ============================================ */
+
+@media screen and (min-width: 601px) and (max-width: 900px) {
+
+  .reports-wrapper {
+    padding-inline: 10px !important;
+  }
+
+  .summary-card {
+    padding: 16px;
+  }
+}
+
+/* ============================================
+   إخفاء الصفحة عند الطباعة المباشرة
+   استخدام صفحة الطباعة المستقلة
+   ============================================ */
+
+@media print {
+
+  .app {
+    display: none !important;
+  }
+
+  body {
+    background: #ffffff;
+  }
+}
