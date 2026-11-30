@@ -1,14 +1,15 @@
 
- // ============================================
- // صفحة سلة المحذوفات (Trash)
- // ✅ المنتجات والموردون وحركات المخزون
- // ✅ إيصالات البيع الملغاة
- // ✅ الاستعادة عبر Supabase RPC
- // ✅ إشعار استعادة لجميع أعضاء المنظمة
- // ✅ إشعار الاستعادة يفتح صفحة تفاصيل العنصر
- // ✅ دعم الترجمة AR / FR / EN عبر i18n.js
- // ✅ الحفاظ على الحذف النهائي وتصميم البطاقات
- // ============================================
+// ============================================
+// صفحة سلة المحذوفات (Trash)
+// ✅ المنتجات والموردون وحركات المخزون
+// ✅ إيصالات البيع الملغاة
+// ✅ الفواتير المحذوفة مع المنتجات المرتبطة بها
+// ✅ الاستعادة عبر Supabase RPC
+// ✅ إشعار استعادة لجميع أعضاء المنظمة
+// ✅ إشعار الاستعادة يفتح صفحة تفاصيل العنصر
+// ✅ دعم الترجمة AR / FR / EN عبر i18n.js
+// ✅ الحفاظ على الحذف النهائي وتصميم البطاقات
+// ============================================
 
 document.addEventListener('DOMContentLoaded', async () => {
   const user = await requireAuth();
@@ -109,6 +110,17 @@ document.addEventListener('DOMContentLoaded', async () => {
     return `${datePart} • ${timePart}`;
   }
 
+  function formatAmount(value) {
+    const amount = Number(value);
+
+    if (!Number.isFinite(amount)) return '0';
+
+    return amount.toLocaleString(undefined, {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2
+    });
+  }
+
   // ============================================
   // رابط صفحة تفاصيل العنصر بعد الاستعادة
   // ============================================
@@ -126,9 +138,12 @@ document.addEventListener('DOMContentLoaded', async () => {
       case 'receipts':
         return `/receipt.html?id=${id}`;
 
+      case 'invoices':
+        // itemId هنا هو رقم الفاتورة وليس UUID
+        return `/invoice.html?id=${id}`;
+
       case 'stock_movements':
         // لا نملك حالياً مساراً مؤكداً لصفحة تفاصيل الحركة.
-        // نفتح صفحة الحركات بدلاً من استخدام رابط غير موجود.
         return '/movements/list.html';
 
       default:
@@ -189,6 +204,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     const isSupplier = item._table === 'suppliers';
     const isMovement = item._table === 'stock_movements';
     const isReceipt = item._table === 'receipts';
+    const isInvoice = item._table === 'invoices';
 
     let itemName = '';
     let barcode = '';
@@ -238,6 +254,15 @@ document.addEventListener('DOMContentLoaded', async () => {
       operationDate = item.deleted_at || item.created_at;
 
       imageHtml = `<i class="fas fa-receipt"></i>`;
+
+    } else if (isInvoice) {
+      itemName = `${tr('inv_page_number', 'Invoice')} ${item.invoice_number || '—'}`;
+      barcode = item.invoice_number || '—';
+      quantity = item.total_qty;
+
+      operationDate = item.deleted_at || item.created_at;
+
+      imageHtml = `<i class="fas fa-file-invoice"></i>`;
     }
 
     const deletedByName =
@@ -285,6 +310,21 @@ document.addEventListener('DOMContentLoaded', async () => {
         </span>
       `;
     }
+
+    const invoiceValueHtml = isInvoice
+      ? `
+        <span style="
+          display:block;
+          color:#16a34a;
+          font-weight:700;
+          font-size:14px;
+          margin-top:2px;
+        ">
+          <i class="fas fa-coins"></i>
+          ${escapeHTML(formatAmount(item.total_value))}
+        </span>
+      `
+      : '';
 
     return `
       <div class="trash-log-card"
@@ -355,10 +395,14 @@ document.addEventListener('DOMContentLoaded', async () => {
                   ? 'fa-phone'
                   : isReceipt
                     ? 'fa-receipt'
-                    : 'fa-barcode'
+                    : isInvoice
+                      ? 'fa-file-invoice'
+                      : 'fa-barcode'
               }"></i>
               ${safeBarcode}
             </span>
+
+            ${invoiceValueHtml}
 
             <span>
               <i class="fas fa-calendar"></i>
@@ -483,6 +527,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         suppliersRes,
         movementsRes,
         receiptsRes,
+        invoicesRes,
         profilesRes
       ] = await Promise.all([
 
@@ -506,6 +551,11 @@ document.addEventListener('DOMContentLoaded', async () => {
           .eq('organization_id', orgId)
           .not('deleted_at', 'is', null),
 
+        db.from('invoices')
+          .select('*')
+          .eq('organization_id', orgId)
+          .not('deleted_at', 'is', null),
+
         db.from('profiles')
           .select('id, full_name')
           .eq('organization_id', orgId)
@@ -516,6 +566,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       if (suppliersRes.error) throw suppliersRes.error;
       if (movementsRes.error) throw movementsRes.error;
       if (receiptsRes.error) throw receiptsRes.error;
+      if (invoicesRes.error) throw invoicesRes.error;
       if (profilesRes.error) throw profilesRes.error;
 
       const userMap = new Map();
@@ -539,6 +590,9 @@ document.addEventListener('DOMContentLoaded', async () => {
       const receipts = (receiptsRes.data || [])
         .map(i => ({ ...i, _table: 'receipts' }));
 
+      const invoices = (invoicesRes.data || [])
+        .map(i => ({ ...i, _table: 'invoices' }));
+
       products.sort((a, b) =>
         new Date(b.deleted_at) - new Date(a.deleted_at)
       );
@@ -555,11 +609,16 @@ document.addEventListener('DOMContentLoaded', async () => {
         new Date(b.deleted_at) - new Date(a.deleted_at)
       );
 
+      invoices.sort((a, b) =>
+        new Date(b.deleted_at) - new Date(a.deleted_at)
+      );
+
       if (
         products.length === 0 &&
         suppliers.length === 0 &&
         movements.length === 0 &&
-        receipts.length === 0
+        receipts.length === 0 &&
+        invoices.length === 0
       ) {
         listContainer.innerHTML = `
           <div class="trash-empty">
@@ -596,6 +655,19 @@ document.addEventListener('DOMContentLoaded', async () => {
 
         html += receipts
           .map(r => renderTrashCard(r, userMap))
+          .join('');
+      }
+
+      if (invoices.length > 0) {
+        html += `
+          <div class="trash-section-title">
+            <i class="fas fa-file-invoice"></i>
+            ${tr('nav_invoices', 'Invoices')}
+          </div>
+        `;
+
+        html += invoices
+          .map(i => renderTrashCard(i, userMap))
           .join('');
       }
 
@@ -680,8 +752,12 @@ document.addEventListener('DOMContentLoaded', async () => {
     )) return;
 
     try {
-      // جلب اسم العنصر من البيانات المعروضة
       let itemName = '';
+      let notificationItemId = id;
+
+      // ==========================================
+      // جلب بيانات العنصر
+      // ==========================================
 
       if (table === 'receipts') {
         const { data, error } = await db
@@ -722,15 +798,35 @@ document.addEventListener('DOMContentLoaded', async () => {
           'Stock Movement'
         );
 
+      } else if (table === 'invoices') {
+        const { data, error } = await db
+          .from('invoices')
+          .select('invoice_number')
+          .eq('id', id)
+          .eq('organization_id', orgId)
+          .single();
+
+        if (error) throw error;
+
+        const invoiceNumber = data.invoice_number || '';
+
+        itemName = `${tr('inv_page_number', 'Invoice')} ${invoiceNumber}`;
+
+        // رابط تفاصيل الفاتورة يعتمد على رقمها
+        notificationItemId = invoiceNumber;
+
       } else {
         throw new Error('نوع السجل غير مسموح.');
       }
 
-      // تجهيز إشعار الاستعادة مع رابط صفحة التفاصيل
+      // ==========================================
+      // تجهيز إشعار الاستعادة
+      // ==========================================
+
       const notification = getRestoreNotification(
         itemName,
         table,
-        id,
+        notificationItemId,
         productId
       );
 
@@ -747,7 +843,17 @@ document.addEventListener('DOMContentLoaded', async () => {
         });
 
       // ==========================================
-      // استعادة حركة المخزون وصف الفاتورة
+      // استعادة الفاتورة ومنتجاتها المرتبطة بها
+      // ==========================================
+
+      } else if (table === 'invoices') {
+        result = await db.rpc('restore_invoice_from_trash_v1', {
+          p_invoice_id: id,
+          ...notification
+        });
+
+      // ==========================================
+      // استعادة حركة المخزون
       // ==========================================
 
       } else if (table === 'stock_movements') {
@@ -810,7 +916,8 @@ document.addEventListener('DOMContentLoaded', async () => {
       'products',
       'suppliers',
       'stock_movements',
-      'receipts'
+      'receipts',
+      'invoices'
     ];
 
     if (!allowedTables.includes(table)) {
@@ -823,17 +930,42 @@ document.addEventListener('DOMContentLoaded', async () => {
     )) return;
 
     try {
-      const { data: deleted, error } = await db
-        .from(table)
-        .delete()
-        .eq('id', id)
-        .eq('organization_id', orgId)
-        .select('id');
+      // ==========================================
+      // الحذف النهائي للفاتورة عبر RPC
+      // ==========================================
 
-      if (error) throw error;
+      if (table === 'invoices') {
+        const { data, error } = await db.rpc(
+          'permanently_delete_invoice_from_trash_v1',
+          {
+            p_invoice_id: id,
+            p_organization_id: orgId
+          }
+        );
 
-      if (!deleted || deleted.length === 0) {
-        throw new Error('لم يتم العثور على السجل للحذف.');
+        if (error) throw error;
+
+        if (data?.success !== true) {
+          throw new Error('لم يتم تأكيد نجاح الحذف النهائي للفاتورة.');
+        }
+
+      } else {
+        // ========================================
+        // الحذف النهائي لبقية العناصر كما كان
+        // ========================================
+
+        const { data: deleted, error } = await db
+          .from(table)
+          .delete()
+          .eq('id', id)
+          .eq('organization_id', orgId)
+          .select('id');
+
+        if (error) throw error;
+
+        if (!deleted || deleted.length === 0) {
+          throw new Error('لم يتم العثور على السجل للحذف.');
+        }
       }
 
       alert('تم الحذف النهائي بنجاح.');
