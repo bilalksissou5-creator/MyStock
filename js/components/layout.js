@@ -1,4 +1,3 @@
-
 // ============================================
 // الهيكل المشترك (Header + Sidebar)
 // ✅ إصلاح زر الرجوع للعمل بشكل طبيعي مع الإطار
@@ -90,7 +89,6 @@ async function autoCheckPaymentBlock() {
         window.location.replace('/bank-card.html?blocked=1');
       }
     }
-
   } catch (err) {
     console.error(err);
   }
@@ -150,19 +148,16 @@ function renderLayout(activePage) {
 
   const navItems = [
     { href: '/dashboard.html', labelKey: 'nav_dashboard', icon: 'fa-house' },
-    { href: '/products/add-workspace.html', labelKey: 'nav_add_product', icon: 'fa-circle-plus' },
-    { href: '/movements/out-workspace.html', labelKey: 'nav_out_product', icon: 'fa-circle-minus' },
+    { href: '/products/add.html', labelKey: 'nav_add_product', icon: 'fa-circle-plus' },
+    { href: '/movements/out.html', labelKey: 'nav_out_product', icon: 'fa-circle-minus' },
     { href: '/products/list.html', labelKey: 'nav_products', icon: 'fa-box' },
     { href: '/movements/list.html', labelKey: 'nav_movements', icon: 'fa-right-left' },
     { href: '/workers/list.html', labelKey: 'nav_workers', icon: 'fa-users' },
     { href: '/suppliers/list.html', labelKey: 'nav_suppliers', icon: 'fa-truck' },
     { href: '/invoices/list.html', labelKey: 'nav_invoices', icon: 'fa-file-invoice' },
-
     // ✅ فتح مركز التقارير الرئيسي الذي يحتوي على البطاقات الثلاثة
     { href: '/reports-dashboard.html', labelKey: 'nav_reports', icon: 'fa-chart-line' },
-
     { href: '/settings.html', labelKey: 'nav_settings', icon: 'fa-gear' },
-
     // سلة المحذوفات
     { href: '/trash.html', labelKey: 'nav_trash', icon: 'fa-trash-can' },
   ];
@@ -273,7 +268,6 @@ function renderLayout(activePage) {
     </header>
 
     <div class="body" id="app-body">
-
       <aside class="sidebar" id="app-sidebar">
         <nav class="nav">
           ${navHTML}
@@ -298,7 +292,6 @@ function renderLayout(activePage) {
         name="content-frame"
         src="${currentPath}"
       ></iframe>
-
     </div>
   `;
 
@@ -567,11 +560,9 @@ async function initGlobalSearch() {
           <div class="search-result-icon" style="background:#f3f4f6;color:#6b7280;">
             <i class="fas fa-history"></i>
           </div>
-
           <div class="search-result-info">
             <div class="search-result-title">${escapeHtml(q)}</div>
           </div>
-
           <i class="fas fa-arrow-left" style="color:#d4d4d4;font-size:12px;"></i>
         </div>
       `;
@@ -654,7 +645,6 @@ async function initGlobalSearch() {
             <div class="search-result-icon ${item.type}">
               <i class="fas ${item.icon}"></i>
             </div>
-
             <div class="search-result-info">
               <div class="search-result-title">${item.highlighted}</div>
               <div class="search-result-subtitle">${escapeHtml(item.subtitle || '')}</div>
@@ -760,7 +750,6 @@ async function initGlobalSearch() {
         workersRes,
         barcodesRes
       ] = await Promise.all([
-
         db.from('products')
           .select('id, name, sku, qty, category, price')
           .eq('organization_id', orgId)
@@ -962,7 +951,6 @@ async function initGlobalSearch() {
       }
 
       renderResults(groups);
-
     } catch (err) {
       console.error('Search error:', err);
 
@@ -993,7 +981,6 @@ async function initGlobalSearch() {
         existingGroups.push({
           title: tr('search_group_products', 'المنتجات') +
             ` (${tr('search_approx', 'قد تقصد')})`,
-
           items: products.map(p => ({
             type: 'product',
             icon: 'fa-box',
@@ -1005,7 +992,6 @@ async function initGlobalSearch() {
       }
 
       renderResults(existingGroups);
-
     } catch (e) {
       renderResults(existingGroups);
     }
@@ -1053,7 +1039,6 @@ async function initGlobalSearch() {
     if (e.key === 'Escape') {
       hideDropdown();
       input.blur();
-
     } else if (e.key === 'ArrowDown') {
       e.preventDefault();
 
@@ -1066,7 +1051,6 @@ async function initGlobalSearch() {
       });
 
       items[activeIndex]?.scrollIntoView({ block: 'nearest' });
-
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
 
@@ -1079,7 +1063,6 @@ async function initGlobalSearch() {
       });
 
       items[activeIndex]?.scrollIntoView({ block: 'nearest' });
-
     } else if (e.key === 'Enter') {
       e.preventDefault();
 
@@ -1113,7 +1096,6 @@ async function initGlobalSearch() {
           } else if (bodyEl) {
             bodyEl.classList.add('sidebar-hidden-mobile');
           }
-
         } else if (target.dataset.query) {
           input.value = target.dataset.query;
           performSearch(target.dataset.query);
@@ -1162,7 +1144,6 @@ function unlockAudio() {
       )();
 
       console.log('🔊 AudioContext created:', window.__audioCtx.state);
-
     } catch (e) {
       console.warn('Audio init failed:', e);
       return;
@@ -1230,7 +1211,6 @@ window.playNotificationAlerts = async function () {
 
         osc.start(now);
         osc.stop(now + 0.4);
-
       } else if (selectedTone === 'chime') {
         osc.type = 'triangle';
         osc.frequency.setValueAtTime(600, now);
@@ -1242,7 +1222,6 @@ window.playNotificationAlerts = async function () {
 
         osc.start(now);
         osc.stop(now + 0.6);
-
       } else if (selectedTone === 'alert') {
         osc.type = 'square';
         osc.frequency.setValueAtTime(1000, now);
@@ -1254,7 +1233,6 @@ window.playNotificationAlerts = async function () {
           osc.start(now + (i * 0.2));
           osc.stop(now + (i * 0.2) + 0.1);
         }
-
       } else if (selectedTone === 'bell') {
         osc.type = 'sine';
         osc.frequency.setValueAtTime(1200, now);
@@ -1267,7 +1245,6 @@ window.playNotificationAlerts = async function () {
       }
 
       console.log('🎵 Sound played successfully:', selectedTone);
-
     } catch (e) {
       console.error('❌ Sound error:', e);
     }
