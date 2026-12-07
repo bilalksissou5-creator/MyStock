@@ -1,6 +1,7 @@
 // ============================================
 // تقرير إخراج المنتجات (Reports Out)
-// ✅ إصلاح عرض بيانات السنة (السعر + ضبط التاريخ)
+// ✅ جلب البيانات بطريقة آمنة (بدون Join) لضمان ظهورها
+// ✅ إضافة فلاتر التاريخ بوضوح
 // ============================================
 
 document.addEventListener('DOMContentLoaded', async () => {
@@ -30,7 +31,6 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   const orgId = profile.organization_id;
 
-  // الفترة الافتراضية عند فتح الصفحة
   let currentPeriod = 'month'; 
   let currentPage = 1;
   const PAGE_SIZE = 20;
@@ -132,11 +132,10 @@ document.addEventListener('DOMContentLoaded', async () => {
   const datePickerInput = document.getElementById('date-picker');
   const printBtn = document.getElementById('print-btn');
 
-  // دالة حساب السعر (البيع أو الشراء)
   function getSellingPrice(p) {
     const s = Number(p.sell_price ?? 0);
     const e = p.sell_price_enabled === true;
-    const b = Number(p.price ?? 0); // سعر الشراء
+    const b = Number(p.price ?? 0);
     return (e && s > 0) ? s : b;
   }
 
@@ -144,7 +143,6 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (period === 'custom') {
       return { start: currentStartDate, end: currentEndDate };
     }
-
     const now = new Date(anchorDate);
     let start, end;
 
@@ -163,7 +161,6 @@ document.addEventListener('DOMContentLoaded', async () => {
       start = new Date(now.getFullYear(), 0, 1, 0, 0, 0);
       end = new Date(now.getFullYear(), 11, 31, 23, 59, 59, 999);
     }
-
     return { start, end };
   }
 
@@ -171,13 +168,14 @@ document.addEventListener('DOMContentLoaded', async () => {
   function formatTime(d) { return d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }); }
 
   function buildTableRow(m) {
-    const p = m.products || {};
+    // ملاحظة: m.products و m.profiles تم إضافتهم يدوياً في دالة الجلب
+    const p = m._productData || {};
     const productName = p.name || '—';
     const qty = Number(m.quantity || 0);
     const unit = p.unit || '—';
     const price = getSellingPrice(p); 
     const total = qty * price;
-    const userName = m.profiles?.full_name || '—';
+    const userName = m._profileData?.full_name || '—';
 
     const dateObj = new Date(m.created_at);
     const dateStr = formatDate(dateObj);
@@ -210,33 +208,56 @@ document.addEventListener('DOMContentLoaded', async () => {
     dateRangeText.textContent = `${formatDate(start)} — ${formatDate(end)}`;
 
     try {
-      // ✅ التعديل: إضافة price إلى الاستعلام
+      // 1. جلب الحركات فقط (بدون ربط)
       const { data: movements, error } = await db
         .from('stock_movements')
-        .select(`
-          id, quantity, created_at, performed_by,
-          products (id, name, sell_price, sell_price_enabled, price, unit),
-          profiles (full_name)
-        `)
+        .select('*')
         .eq('organization_id', orgId)
         .eq('type', 'out')
         .is('deleted_at', null)
         .gte('created_at', start.toISOString())
         .lte('created_at', end.toISOString())
         .order('created_at', { ascending: false })
-        .limit(2000); // حد أقصى لتجنب البطء في السنة
+        .limit(2000);
 
       if (error) throw error;
 
       const allItems = movements || [];
       totalItems = allItems.length;
 
+      if (totalItems > 0) {
+        // 2. جلب المنتجات المرتبطة بهذه الحركات
+        const productIds = [...new Set(allItems.map(m => m.product_id))];
+        const { data: prods } = await db.from('products')
+          .select('id, name, sell_price, sell_price_enabled, price, unit')
+          .in('id', productIds);
+
+        const prodMap = {};
+        (prods || []).forEach(p => { prodMap[p.id] = p; });
+
+        // 3. جلب أسماء المستخدمين
+        const userIds = [...new Set(allItems.map(m => m.performed_by))];
+        const { data: profs } = await db.from('profiles')
+          .select('id, full_name')
+          .in('id', userIds);
+
+        const profMap = {};
+        (profs || []).forEach(p => { profMap[p.id] = p; });
+
+        // 4. دمج البيانات يدوياً
+        allItems.forEach(m => {
+          m._productData = prodMap[m.product_id] || {};
+          m._profileData = profMap[m.performed_by] || {};
+        });
+      }
+
+      // 5. حساب الإحصائيات
       let totalValue = 0;
       let totalQtyAll = 0;
 
       allItems.forEach(m => {
         const qty = Number(m.quantity || 0);
-        const price = getSellingPrice(m.products || {});
+        const price = getSellingPrice(m._productData || {});
         totalValue += qty * price;
         totalQtyAll += qty;
       });
@@ -341,7 +362,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (fp) fp.open();
       } else {
         customDateRange.style.display = 'none';
-        anchorDate = new Date(); // ✅ التعديل: إعادة ضبط التاريخ لليوم الحالي عند تغيير التبويب
+        anchorDate = new Date(); // إعادة ضبط التاريخ
         loadReport();
       }
     });
