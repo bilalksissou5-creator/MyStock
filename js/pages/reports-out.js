@@ -1,11 +1,6 @@
 // ============================================
 // تقرير إخراج المنتجات (Reports Out)
-// ✅ فلترة حسب اليوم / الأسبوع / الشهر / السنة
-// ✅ فترة مخصصة باستخدام Flatpickr
-// ✅ التنقل بين الفترات السابقة والتالية
-// ✅ ترقيم الصفحات: 20 عملية
-// ✅ حساب القيمة باستخدام سعر البيع sell_price أو سعر الشراء price
-// ✅ فتح صفحة الطباعة المستقلة
+// ✅ إصلاح عرض بيانات السنة (السعر + ضبط التاريخ)
 // ============================================
 
 document.addEventListener('DOMContentLoaded', async () => {
@@ -35,7 +30,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   const orgId = profile.organization_id;
 
-  // ✅ التعديل: جعل الفترة الافتراضية "الشهر" لكي تظهر البيانات فوراً
+  // الفترة الافتراضية عند فتح الصفحة
   let currentPeriod = 'month'; 
   let currentPage = 1;
   const PAGE_SIZE = 20;
@@ -59,32 +54,16 @@ document.addEventListener('DOMContentLoaded', async () => {
         </h3>
 
         <div class="period-tabs">
-          <button class="period-tab" data-period="today">
-            ${tr('reports_today', 'Today')}
-          </button>
-          <button class="period-tab" data-period="week">
-            ${tr('reports_week', 'Week')}
-          </button>
-          <button class="period-tab active" data-period="month">
-            ${tr('reports_month', 'Month')}
-          </button>
-          <button class="period-tab" data-period="year">
-            ${tr('reports_year', 'Year')}
-          </button>
-          <button class="period-tab" data-period="custom">
-            <i class="fas fa-calendar-alt" style="margin-inline-end:4px;"></i>
-            ${tr('reports_custom', 'Custom')}
-          </button>
+          <button class="period-tab" data-period="today">${tr('reports_today', 'Today')}</button>
+          <button class="period-tab" data-period="week">${tr('reports_week', 'Week')}</button>
+          <button class="period-tab active" data-period="month">${tr('reports_month', 'Month')}</button>
+          <button class="period-tab" data-period="year">${tr('reports_year', 'Year')}</button>
+          <button class="period-tab" data-period="custom"><i class="fas fa-calendar-alt" style="margin-inline-end:4px;"></i>${tr('reports_custom', 'Custom')}</button>
         </div>
 
         <div class="custom-date-range" id="custom-date-range" style="display:none;">
           <label>${tr('reports_date_range', 'Date Range')}</label>
-          <input
-            type="text"
-            id="date-picker"
-            placeholder="${tr('reports_select_dates', 'Select dates...')}"
-            readonly
-          >
+          <input type="text" id="date-picker" placeholder="${tr('reports_select_dates', 'Select dates...')}" readonly>
         </div>
 
         <div class="date-range-display" id="date-range-display">
@@ -95,33 +74,20 @@ document.addEventListener('DOMContentLoaded', async () => {
 
       <div class="summary-grid">
         <div class="summary-card">
-          <div class="summary-label">
-            ${tr('reports_out_total_qty', 'Total Outgoing Quantity')}
-          </div>
+          <div class="summary-label">${tr('reports_out_total_qty', 'Total Outgoing Quantity')}</div>
           <div class="summary-value" id="sum-qty">—</div>
         </div>
-
         <div class="summary-card">
-          <div class="summary-label">
-            ${tr('reports_out_total_value', 'Total Outgoing Value')}
-          </div>
+          <div class="summary-label">${tr('reports_out_total_value', 'Total Outgoing Value')}</div>
           <div class="summary-value highlight" id="sum-total">—</div>
         </div>
       </div>
 
       <div class="table-card">
         <div class="table-header">
-          <h3 class="table-title">
-            ${tr('reports_details_table', 'Details Table')}
-          </h3>
-
-          <button
-            class="btn-primary"
-            id="print-btn"
-            style="display:flex;align-items:center;gap:8px;"
-          >
-            <i class="fas fa-print"></i>
-            ${tr('reports_print', 'Print')}
+          <h3 class="table-title">${tr('reports_details_table', 'Details Table')}</h3>
+          <button class="btn-primary" id="print-btn" style="display:flex;align-items:center;gap:8px;">
+            <i class="fas fa-print"></i> ${tr('reports_print', 'Print')}
           </button>
         </div>
 
@@ -139,38 +105,20 @@ document.addEventListener('DOMContentLoaded', async () => {
                 <th>${tr('reports_total_value', 'إجمالي القيمة')}</th>
               </tr>
             </thead>
-
             <tbody id="reports-tbody">
-              <tr>
-                <td colspan="8" style="text-align:center;padding:40px;color:#a3a3a3;">
-                  ${tr('loading', 'Loading...')}
-                </td>
-              </tr>
+              <tr><td colspan="8" style="text-align:center;padding:40px;color:#a3a3a3;">${tr('loading', 'Loading...')}</td></tr>
             </tbody>
-
             <tfoot id="reports-tfoot">
               <tr>
-                <td colspan="4" class="footer-label">
-                  ${tr('reports_grand_total', 'المجموع الكلي')}
-                </td>
-
+                <td colspan="4" class="footer-label">${tr('reports_grand_total', 'المجموع الكلي')}</td>
                 <td class="footer-total" id="footer-qty">0</td>
-
                 <td></td>
                 <td></td>
-
-                <td
-                  class="footer-total highlight"
-                  id="footer-value"
-                  dir="ltr"
-                >
-                  0.00 <span class="currency-symbol">DH</span>
-                </td>
+                <td class="footer-total highlight" id="footer-value" dir="ltr">0.00 <span class="currency-symbol">DH</span></td>
               </tr>
             </tfoot>
           </table>
         </div>
-
         <div class="pagination" id="pagination"></div>
       </div>
 
@@ -184,16 +132,17 @@ document.addEventListener('DOMContentLoaded', async () => {
   const datePickerInput = document.getElementById('date-picker');
   const printBtn = document.getElementById('print-btn');
 
-  // ============================================
-  // تحديد نطاق التاريخ
-  // ============================================
+  // دالة حساب السعر (البيع أو الشراء)
+  function getSellingPrice(p) {
+    const s = Number(p.sell_price ?? 0);
+    const e = p.sell_price_enabled === true;
+    const b = Number(p.price ?? 0); // سعر الشراء
+    return (e && s > 0) ? s : b;
+  }
 
   function getDateRange(period) {
     if (period === 'custom') {
-      return {
-        start: currentStartDate,
-        end: currentEndDate
-      };
+      return { start: currentStartDate, end: currentEndDate };
     }
 
     const now = new Date(anchorDate);
@@ -218,40 +167,16 @@ document.addEventListener('DOMContentLoaded', async () => {
     return { start, end };
   }
 
-  function formatDate(d) {
-    return d.toLocaleDateString('fr-FR');
-  }
-
-  function formatTime(d) {
-    return d.toLocaleTimeString('fr-FR', {
-      hour: '2-digit',
-      minute: '2-digit'
-    });
-  }
-
-  // ✅ دالة مساعدة لحساب سعر البيع (سعر البيع أو سعر الشراء كبديل)
-  function getSellingPrice(p) {
-    const s = Number(p.sell_price ?? 0);
-    const e = p.sell_price_enabled === true;
-    const b = Number(p.price ?? 0);
-    return (e && s > 0) ? s : b;
-  }
-
-  // ============================================
-  // إنشاء صف في الجدول
-  // ============================================
+  function formatDate(d) { return d.toLocaleDateString('fr-FR'); }
+  function formatTime(d) { return d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }); }
 
   function buildTableRow(m) {
     const p = m.products || {};
-
     const productName = p.name || '—';
     const qty = Number(m.quantity || 0);
     const unit = p.unit || '—';
-
-    // ✅ استخدام دالة حساب السعر
     const price = getSellingPrice(p); 
     const total = qty * price;
-
     const userName = m.profiles?.full_name || '—';
 
     const dateObj = new Date(m.created_at);
@@ -266,61 +191,31 @@ document.addEventListener('DOMContentLoaded', async () => {
         <td class="product-cell">${productName}</td>
         <td class="qty-cell">${qty}</td>
         <td class="unit-cell">${unit}</td>
-        <td class="price-cell" dir="ltr">
-          ${price.toFixed(2)}
-          <span class="currency-symbol">DH</span>
-        </td>
-        <td class="total-cell" dir="ltr">
-          ${total.toFixed(2)}
-          <span class="currency-symbol">DH</span>
-        </td>
+        <td class="price-cell" dir="ltr">${price.toFixed(2)} <span class="currency-symbol">DH</span></td>
+        <td class="total-cell" dir="ltr">${total.toFixed(2)} <span class="currency-symbol">DH</span></td>
       </tr>
     `;
   }
 
-  // ============================================
-  // تحميل التقرير
-  // ============================================
-
   async function loadReport() {
-    tbody.innerHTML = `
-      <tr>
-        <td colspan="8" style="text-align:center;padding:40px;color:#a3a3a3;">
-          <i class="fas fa-spinner fa-spin"></i>
-          ${tr('loading', 'Loading...')}
-        </td>
-      </tr>
-    `;
-
+    tbody.innerHTML = `<tr><td colspan="8" style="text-align:center;padding:40px;color:#a3a3a3;"><i class="fas fa-spinner fa-spin"></i> ${tr('loading', 'Loading...')}</td></tr>`;
     paginationContainer.innerHTML = '';
 
     const { start, end } = getDateRange(currentPeriod);
-
     if (!start || !end) return;
 
     currentStartDate = start;
     currentEndDate = end;
 
-    const rangeStr = `${formatDate(start)} — ${formatDate(end)}`;
-    dateRangeText.textContent = rangeStr;
+    dateRangeText.textContent = `${formatDate(start)} — ${formatDate(end)}`;
 
     try {
-      // ✅ التعديل: إضافة price إلى الاستعلام، وتأكدنا من جلب البيانات
+      // ✅ التعديل: إضافة price إلى الاستعلام
       const { data: movements, error } = await db
         .from('stock_movements')
         .select(`
-          id,
-          quantity,
-          created_at,
-          performed_by,
-          products (
-            id,
-            name,
-            sell_price,
-            sell_price_enabled,
-            price,
-            unit
-          ),
+          id, quantity, created_at, performed_by,
+          products (id, name, sell_price, sell_price_enabled, price, unit),
           profiles (full_name)
         `)
         .eq('organization_id', orgId)
@@ -328,12 +223,12 @@ document.addEventListener('DOMContentLoaded', async () => {
         .is('deleted_at', null)
         .gte('created_at', start.toISOString())
         .lte('created_at', end.toISOString())
-        .order('created_at', { ascending: false });
+        .order('created_at', { ascending: false })
+        .limit(2000); // حد أقصى لتجنب البطء في السنة
 
       if (error) throw error;
 
       const allItems = movements || [];
-
       totalItems = allItems.length;
 
       let totalValue = 0;
@@ -341,44 +236,24 @@ document.addEventListener('DOMContentLoaded', async () => {
 
       allItems.forEach(m => {
         const qty = Number(m.quantity || 0);
-        const price = getSellingPrice(m.products || {}); // ✅ استخدام الدالة
+        const price = getSellingPrice(m.products || {});
         totalValue += qty * price;
         totalQtyAll += qty;
       });
 
       document.getElementById('sum-qty').textContent = totalQtyAll.toLocaleString();
-
       document.getElementById('sum-total').innerHTML = `
         <span dir="ltr" style="display:inline-flex;align-items:baseline;gap:4px;">
-          ${totalValue.toLocaleString('fr-FR', {
-            minimumFractionDigits: 2,
-            maximumFractionDigits: 2
-          })}
+          ${totalValue.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
           <span class="summary-currency">DH</span>
         </span>
       `;
 
       document.getElementById('footer-qty').textContent = totalQtyAll.toLocaleString();
-
-      document.getElementById('footer-value').innerHTML = `
-        ${totalValue.toLocaleString('fr-FR', {
-          minimumFractionDigits: 2,
-          maximumFractionDigits: 2
-        })}
-        <span class="currency-symbol">DH</span>
-      `;
+      document.getElementById('footer-value').innerHTML = `${totalValue.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} <span class="currency-symbol">DH</span>`;
 
       if (totalItems === 0) {
-        tbody.innerHTML = `
-          <tr>
-            <td colspan="8">
-              <div class="reports-empty">
-                <i class="fas fa-chart-bar"></i>
-                <p>${tr('reports_no_data', 'No data for this period')}</p>
-              </div>
-            </td>
-          </tr>
-        `;
+        tbody.innerHTML = `<tr><td colspan="8"><div class="reports-empty"><i class="fas fa-chart-bar"></i><p>${tr('reports_no_data', 'No data for this period')}</p></div></td></tr>`;
         renderPagination(0, 0, 0);
         return;
       }
@@ -390,73 +265,36 @@ document.addEventListener('DOMContentLoaded', async () => {
       const pageItems = allItems.slice(startIndex, startIndex + PAGE_SIZE);
 
       tbody.innerHTML = pageItems.map(buildTableRow).join('');
-
       renderPagination(totalPages, startIndex, pageItems.length);
 
     } catch (err) {
       console.error(err);
-      tbody.innerHTML = `
-        <tr>
-          <td colspan="8" class="alert alert-error">
-            ${err.message}
-          </td>
-        </tr>
-      `;
+      tbody.innerHTML = `<tr><td colspan="8" class="alert alert-error">${err.message}</td></tr>`;
       renderPagination(0, 0, 0);
     }
   }
-
-  // ============================================
-  // ترقيم الصفحات والتنقل
-  // ============================================
 
   function renderPagination(totalPages, startIndex, pageItemsCount) {
     const isArabic = window.getCurrentLang && window.getCurrentLang() === 'ar';
     const prevIcon = isArabic ? 'right' : 'left';
     const nextIcon = isArabic ? 'left' : 'right';
 
-    let html = `
-      <div class="pagination-controls">
-        <button class="pagination-btn period-nav-btn" data-period-nav="prev">
-          <i class="fas fa-chevron-${prevIcon}"></i>
-        </button>
-    `;
+    let html = `<div class="pagination-controls"><button class="pagination-btn period-nav-btn" data-period-nav="prev"><i class="fas fa-chevron-${prevIcon}"></i></button>`;
 
     if (totalPages > 1) {
       html += `<div class="pagination-pages">`;
       let startPage = Math.max(1, currentPage - 2);
       let endPage = Math.min(totalPages, currentPage + 2);
-
-      if (startPage > 1) {
-        html += `<button class="pagination-btn" data-page="1">1</button>`;
-        if (startPage > 2) html += `<span style="align-self:center;color:#737373;">...</span>`;
-      }
-
-      for (let i = startPage; i <= endPage; i++) {
-        html += `<button class="pagination-btn ${i === currentPage ? 'active' : ''}" data-page="${i}">${i}</button>`;
-      }
-
-      if (endPage < totalPages) {
-        if (endPage < totalPages - 1) html += `<span style="align-self:center;color:#737373;">...</span>`;
-        html += `<button class="pagination-btn" data-page="${totalPages}">${totalPages}</button>`;
-      }
+      if (startPage > 1) { html += `<button class="pagination-btn" data-page="1">1</button>`; if (startPage > 2) html += `<span style="align-self:center;color:#737373;">...</span>`; }
+      for (let i = startPage; i <= endPage; i++) html += `<button class="pagination-btn ${i === currentPage ? 'active' : ''}" data-page="${i}">${i}</button>`;
+      if (endPage < totalPages) { if (endPage < totalPages - 1) html += `<span style="align-self:center;color:#737373;">...</span>`; html += `<button class="pagination-btn" data-page="${totalPages}">${totalPages}</button>`; }
       html += `</div>`;
     }
 
-    html += `
-        <button class="pagination-btn period-nav-btn" data-period-nav="next">
-          <i class="fas fa-chevron-${nextIcon}"></i>
-        </button>
-      </div>
-    `;
+    html += `<button class="pagination-btn period-nav-btn" data-period-nav="next"><i class="fas fa-chevron-${nextIcon}"></i></button></div>`;
 
     if (totalItems > 0) {
-      html += `
-        <div class="pagination-info">
-          ${tr('reports_showing', 'عرض')} ${startIndex + 1}–${startIndex + pageItemsCount}
-          ${tr('reports_of', 'من')} ${totalItems} ${tr('reports_operations', 'عملية')}
-        </div>
-      `;
+      html += `<div class="pagination-info">${tr('reports_showing', 'عرض')} ${startIndex + 1}–${startIndex + pageItemsCount} ${tr('reports_of', 'من')} ${totalItems} ${tr('reports_operations', 'عملية')}</div>`;
     }
 
     paginationContainer.innerHTML = html;
@@ -465,32 +303,18 @@ document.addEventListener('DOMContentLoaded', async () => {
     paginationContainer.querySelector('[data-period-nav="next"]').addEventListener('click', () => movePeriod(1));
 
     paginationContainer.querySelectorAll('[data-page]').forEach(btn => {
-      btn.addEventListener('click', () => {
-        currentPage = Number(btn.dataset.page);
-        loadReport();
-      });
+      btn.addEventListener('click', () => { currentPage = Number(btn.dataset.page); loadReport(); });
     });
   }
-
-  // ============================================
-  // تحريك الفترة السابقة والتالية
-  // ============================================
 
   function movePeriod(direction) {
     if (currentPeriod === 'custom') {
       if (!currentStartDate || !currentEndDate) return;
-
-      const days = Math.round(
-        (new Date(currentEndDate.getFullYear(), currentEndDate.getMonth(), currentEndDate.getDate()) -
-         new Date(currentStartDate.getFullYear(), currentStartDate.getMonth(), currentStartDate.getDate())) / 86400000
-      );
+      const days = Math.round((new Date(currentEndDate.getFullYear(), currentEndDate.getMonth(), currentEndDate.getDate()) - new Date(currentStartDate.getFullYear(), currentStartDate.getMonth(), currentStartDate.getDate())) / 86400000);
       const shiftDays = days + 1;
-
       currentStartDate.setDate(currentStartDate.getDate() + direction * shiftDays);
       currentEndDate.setDate(currentEndDate.getDate() + direction * shiftDays);
-
       if (fp) fp.setDate([currentStartDate, currentEndDate], false);
-
     } else if (currentPeriod === 'today') {
       anchorDate.setDate(anchorDate.getDate() + direction);
     } else if (currentPeriod === 'week') {
@@ -500,20 +324,14 @@ document.addEventListener('DOMContentLoaded', async () => {
     } else if (currentPeriod === 'year') {
       anchorDate.setFullYear(anchorDate.getFullYear() + direction);
     }
-
     currentPage = 1;
     loadReport();
   }
-
-  // ============================================
-  // أزرار الفترات
-  // ============================================
 
   document.querySelectorAll('.period-tab').forEach(tab => {
     tab.addEventListener('click', () => {
       document.querySelectorAll('.period-tab').forEach(t => t.classList.remove('active'));
       tab.classList.add('active');
-
       currentPeriod = tab.dataset.period;
       currentPage = 1;
 
@@ -523,15 +341,11 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (fp) fp.open();
       } else {
         customDateRange.style.display = 'none';
-        anchorDate = new Date();
+        anchorDate = new Date(); // ✅ التعديل: إعادة ضبط التاريخ لليوم الحالي عند تغيير التبويب
         loadReport();
       }
     });
   });
-
-  // ============================================
-  // التقويم المخصص
-  // ============================================
 
   function initDatePicker() {
     if (fp) fp.destroy();
@@ -539,48 +353,27 @@ document.addEventListener('DOMContentLoaded', async () => {
     const locale = (lang === 'ar' && flatpickr.l10ns.ar) ? flatpickr.l10ns.ar : 'default';
 
     fp = flatpickr(datePickerInput, {
-      mode: 'range',
-      dateFormat: 'Y-m-d',
-      locale: locale,
+      mode: 'range', dateFormat: 'Y-m-d', locale: locale,
       onChange: function(selectedDates) {
         if (selectedDates.length === 2) {
-          currentPeriod = 'custom';
-          currentPage = 1;
-
-          currentStartDate = new Date(selectedDates[0]);
-          currentStartDate.setHours(0, 0, 0, 0);
-
-          currentEndDate = new Date(selectedDates[1]);
-          currentEndDate.setHours(23, 59, 59, 999);
-
+          currentPeriod = 'custom'; currentPage = 1;
+          currentStartDate = new Date(selectedDates[0]); currentStartDate.setHours(0, 0, 0, 0);
+          currentEndDate = new Date(selectedDates[1]); currentEndDate.setHours(23, 59, 59, 999);
           loadReport();
         }
       }
     });
   }
 
-  // ============================================
-  // الطباعة
-  // ============================================
-
   function printReport() {
-    if (!currentStartDate || !currentEndDate) {
-      alert(tr('reports_no_data', 'No data to print'));
-      return;
-    }
-
+    if (!currentStartDate || !currentEndDate) { alert(tr('reports_no_data', 'No data to print')); return; }
     const startIso = currentStartDate.toISOString();
     const endIso = currentEndDate.toISOString();
     const url = `/reports-out-print.html?start=${encodeURIComponent(startIso)}&end=${encodeURIComponent(endIso)}&period=${encodeURIComponent(currentPeriod)}`;
-
     window.open(url, '_blank');
   }
 
   printBtn.addEventListener('click', printReport);
-
-  // ============================================
-  // تشغيل التقرير
-  // ============================================
 
   if (typeof flatpickr !== 'undefined') initDatePicker();
   await loadReport();
