@@ -5,6 +5,7 @@
 // ✅ إضافة زر التقارير الرئيسية
 // ✅ إخفاء العناصر المحذوفة من البحث الشامل
 // ✅ إضافة شريط تحميل تدريجي عند التنقل بين الصفحات
+// ✅ مزامنة سجل التنقل (History) لدعم زر الرجوع في الهاتف والحاسوب
 // ============================================
 
 const ALLOWED_PAGES = [
@@ -155,10 +156,8 @@ function renderLayout(activePage) {
     { href: '/workers/list.html', labelKey: 'nav_workers', icon: 'fa-users' },
     { href: '/suppliers/list.html', labelKey: 'nav_suppliers', icon: 'fa-truck' },
     { href: '/invoices/list.html', labelKey: 'nav_invoices', icon: 'fa-file-invoice' },
-    // ✅ فتح مركز التقارير الرئيسي الذي يحتوي على البطاقات الثلاثة
     { href: '/reports-dashboard.html', labelKey: 'nav_reports', icon: 'fa-chart-line' },
     { href: '/settings.html', labelKey: 'nav_settings', icon: 'fa-gear' },
-    // سلة المحذوفات
     { href: '/trash.html', labelKey: 'nav_trash', icon: 'fa-trash-can' },
   ];
 
@@ -300,17 +299,8 @@ function renderLayout(activePage) {
 
   if (window.applyLanguage) window.applyLanguage();
 
-  // ============================================
-  // ربط شريط التحميل بالإطار
-  // ============================================
-
   const mainIframe = document.getElementById('main-content');
-
-  if (mainIframe) {
-    mainIframe.addEventListener('load', () => {
-      window.hidePageProgress();
-    });
-  }
+  let isNavigatingProgrammatically = false; // متغير لمنع التكرار في الـ History
 
   // ============================================
   // تسجيل الخروج
@@ -370,7 +360,7 @@ function renderLayout(activePage) {
   }
 
   // ============================================
-  // التنقل بين الصفحات
+  // التنقل بين الصفحات (القائمة الجانبية)
   // ============================================
 
   document.querySelectorAll('.nav-item').forEach(link => {
@@ -381,12 +371,10 @@ function renderLayout(activePage) {
 
       if (targetUrl && targetUrl !== '#') {
         window.showPageProgress();
-
-        window.history.pushState(
-          { path: targetUrl },
-          '',
-          targetUrl
-        );
+        
+        // إعلام النظام بأننا نغير الصفحة برمجياً
+        isNavigatingProgrammatically = true;
+        window.history.pushState({ path: targetUrl }, '', targetUrl);
       }
 
       document.querySelectorAll('.nav-item').forEach(el => {
@@ -405,9 +393,48 @@ function renderLayout(activePage) {
   });
 
   // ============================================
-  // دعم زر الرجوع في المتصفح
+  // 1. مزامنة سجل التنقل (عند التحميل)
   // ============================================
+  if (mainIframe) {
+    mainIframe.addEventListener('load', () => {
+      window.hidePageProgress();
+      
+      try {
+        const iframeUrl = new URL(mainIframe.contentWindow.location.href);
+        
+        // تجاهل الروابط الخارجية
+        if (iframeUrl.origin !== window.location.origin) return;
 
+        const iframePath = iframeUrl.pathname + iframeUrl.search;
+
+        // حفظ آخر صفحة تمت زيارتها (مفيد عند إعادة فتح التطبيق)
+        localStorage.setItem('mystock_last_visited_page', iframePath);
+
+        // إذا كان التغيير قد حدث بسبب الكود (القائمة الجانبية أو popstate)، لا تقم بإضافة سجل جديد
+        if (isNavigatingProgrammatically) {
+          isNavigatingProgrammatically = false;
+          return; 
+        }
+
+        // إذا تم التغيير من داخل الإطار نفسه (مثل الضغط على منتج)، أضفه لسجل المتصفح
+        if (window.location.pathname + window.location.search !== iframePath) {
+          window.history.pushState({ path: iframePath }, '', iframePath);
+        }
+
+        // تحديث الزر النشط في القائمة
+        document.querySelectorAll('.nav-item').forEach(el => el.classList.remove('active'));
+        const activeLink = document.querySelector(`.nav-item[href="${iframePath}"]`);
+        if (activeLink) activeLink.classList.add('active');
+
+      } catch (e) {
+        console.warn('History sync failed:', e);
+      }
+    });
+  }
+
+  // ============================================
+  // 2. دعم زر الرجوع (في الهاتف أو المتصفح)
+  // ============================================
   window.addEventListener('popstate', (e) => {
     const iframe = document.getElementById('main-content');
     if (!iframe) return;
@@ -417,6 +444,9 @@ function renderLayout(activePage) {
       : (window.location.pathname + window.location.search);
 
     window.showPageProgress();
+    
+    // منع حدث التحميل من إضافة سجل جديد
+    isNavigatingProgrammatically = true; 
     iframe.src = path;
 
     document.querySelectorAll('.nav-item').forEach(el => {
@@ -476,7 +506,6 @@ async function initGlobalSearch() {
 
   const escapeHtml = (str) => {
     if (str == null) return '';
-
     return String(str)
       .replace(/&/g, '&amp;')
       .replace(/</g, '&lt;')
@@ -492,7 +521,6 @@ async function initGlobalSearch() {
 
   function scoreMatch(normQuery, text) {
     if (!text) return 0;
-
     const normText = normArabic(text);
     if (!normText || !normQuery) return 0;
 
@@ -500,7 +528,6 @@ async function initGlobalSearch() {
     if (normText.startsWith(normQuery)) return 85;
 
     const words = normText.split(' ');
-
     if (words.some(w => w === normQuery)) return 80;
     if (words.some(w => w.startsWith(normQuery))) return 70;
 
@@ -509,14 +536,12 @@ async function initGlobalSearch() {
     if (/^[a-z0-9]+$/.test(normQuery) && normQuery.length >= 3) {
       if (Math.abs(normText.length - normQuery.length) <= 3) {
         let i = 0;
-
         for (const ch of normText) {
           if (ch === normQuery[i]) i++;
           if (i === normQuery.length) return 30;
         }
       }
     }
-
     return 0;
   }
 
@@ -524,22 +549,15 @@ async function initGlobalSearch() {
   const MAX_HISTORY = 5;
 
   function getHistory() {
-    try {
-      return JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]');
-    } catch (e) {
-      return [];
-    }
+    try { return JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]'); } catch (e) { return []; }
   }
 
   function saveToHistory(query) {
     const q = query.trim();
     if (q.length < 2) return;
-
     let h = getHistory().filter(x => normArabic(x) !== normArabic(q));
-
     h.unshift(q);
     h = h.slice(0, MAX_HISTORY);
-
     localStorage.setItem(HISTORY_KEY, JSON.stringify(h));
   }
 
@@ -569,14 +587,12 @@ async function initGlobalSearch() {
     });
 
     html += `</div>`;
-
     dropdown.innerHTML = html;
     dropdown.classList.add('show');
 
     dropdown.querySelectorAll('.search-history-item').forEach(el => {
       el.addEventListener('mousedown', (e) => {
         e.preventDefault();
-
         input.value = el.dataset.query;
         performSearch(el.dataset.query);
       });
@@ -585,7 +601,6 @@ async function initGlobalSearch() {
 
   function highlight(text, query) {
     if (!text) return '';
-
     const esc = escapeHtml(text);
     if (!query) return esc;
 
@@ -604,10 +619,6 @@ async function initGlobalSearch() {
     }
   }
 
-  // ============================================
-  // عرض نتائج البحث
-  // ============================================
-
   function renderResults(groups) {
     const total = groups.reduce((s, g) => s + g.items.length, 0);
 
@@ -615,33 +626,20 @@ async function initGlobalSearch() {
       dropdown.innerHTML = `
         <div class="search-no-results">
           <i class="fas fa-search" style="display:block;font-size:24px;color:#d4d4d4;margin-bottom:8px;"></i>
-          ${tr('search_no_results', 'لا توجد نتائج لـ')}
-          "${escapeHtml(currentQuery)}"
+          ${tr('search_no_results', 'لا توجد نتائج لـ')} "${escapeHtml(currentQuery)}"
         </div>
       `;
-
       dropdown.classList.add('show');
       return;
     }
 
     let html = '';
-
     groups.forEach(g => {
       if (!g.items.length) return;
-
-      html += `
-        <div class="search-result-group">
-          <div class="search-result-group-title">${g.title}</div>
-      `;
-
+      html += `<div class="search-result-group"><div class="search-result-group-title">${g.title}</div>`;
       g.items.forEach(item => {
         html += `
-          <a
-            href="${escapeHtml(item.url)}"
-            target="content-frame"
-            class="search-result-item"
-            style="text-decoration:none;color:inherit;"
-          >
+          <a href="${escapeHtml(item.url)}" target="content-frame" class="search-result-item" style="text-decoration:none;color:inherit;">
             <div class="search-result-icon ${item.type}">
               <i class="fas ${item.icon}"></i>
             </div>
@@ -652,7 +650,6 @@ async function initGlobalSearch() {
           </a>
         `;
       });
-
       html += `</div>`;
     });
 
@@ -663,7 +660,6 @@ async function initGlobalSearch() {
     dropdown.querySelectorAll('.search-result-item').forEach(el => {
       el.addEventListener('mousedown', (e) => {
         e.preventDefault();
-
         const url = el.getAttribute('href');
 
         if (url) {
@@ -671,20 +667,21 @@ async function initGlobalSearch() {
           hideDropdown();
 
           const iframe = document.getElementById('main-content');
-
           if (iframe) {
             window.showPageProgress();
+            // إعلام النظام بأننا ننقل الصفحة برمجياً
+            const evt = new CustomEvent('programmaticNav'); 
+            window.dispatchEvent(evt);
+
+            window.history.pushState({ path: url }, '', url);
             iframe.src = url;
           }
-
-          window.history.pushState({ path: url }, '', url);
 
           document.querySelectorAll('.nav-item').forEach(nav => {
             nav.classList.remove('active');
           });
 
           const bodyEl = document.getElementById('app-body');
-
           if (bodyEl && !window.matchMedia('(max-width: 768px)').matches) {
             bodyEl.classList.add('sidebar-mini');
             localStorage.setItem('sidebar_mini', 'true');
@@ -696,400 +693,153 @@ async function initGlobalSearch() {
     });
   }
 
-  // ============================================
-  // تنفيذ البحث
-  // ============================================
-
   async function performSearch(query) {
     const q = query.trim();
     const normQ = normArabic(q);
-
-    if (normQ.length < 1) {
-      hideDropdown();
-      return;
-    }
+    if (normQ.length < 1) { hideDropdown(); return; }
 
     currentQuery = q;
-
-    dropdown.innerHTML = `
-      <div class="search-loading">
-        <i class="fas fa-spinner fa-spin"></i>
-      </div>
-    `;
-
+    dropdown.innerHTML = `<div class="search-loading"><i class="fas fa-spinner fa-spin"></i></div>`;
     dropdown.classList.add('show');
 
     try {
       const { data: { user: authUser } } = await db.auth.getUser();
       if (!authUser) return;
 
-      const { data: profile } = await db.from('profiles')
-        .select('organization_id, role')
-        .eq('id', authUser.id)
-        .single();
-
+      const { data: profile } = await db.from('profiles').select('organization_id, role').eq('id', authUser.id).single();
       if (!profile?.organization_id) return;
 
       const orgId = profile.organization_id;
       const canSeeWorkers = profile.role === 'admin' || profile.role === 'deputy';
 
       const safeQ = q.replace(/[%_,()]/g, '').trim();
-      if (!safeQ) {
-        hideDropdown();
-        return;
-      }
+      if (!safeQ) { hideDropdown(); return; }
 
       const term = `%${safeQ}%`;
       const isNumericQuery = /^\d{4,}$/.test(safeQ);
 
-      const [
-        productsRes,
-        suppliersRes,
-        invoicesRes,
-        receiptsRes,
-        workersRes,
-        barcodesRes
-      ] = await Promise.all([
-        db.from('products')
-          .select('id, name, sku, qty, category, price')
-          .eq('organization_id', orgId)
-          .is('deleted_at', null)
-          .or(`name.ilike.${term},sku.ilike.${term},category.ilike.${term}`)
-          .limit(15),
-
-        db.from('suppliers')
-          .select('id, name, specialty, phone')
-          .eq('organization_id', orgId)
-          .is('deleted_at', null)
-          .or(`name.ilike.${term},specialty.ilike.${term},phone.ilike.${term}`)
-          .limit(10),
-
-        db.from('invoices')
-          .select('id, invoice_number, created_at')
-          .eq('organization_id', orgId)
-          .ilike('invoice_number', term)
-          .limit(10),
-
-        db.from('receipts')
-          .select('id, receipt_number, created_at')
-          .eq('organization_id', orgId)
-          .ilike('receipt_number', term)
-          .limit(10),
-
-        canSeeWorkers
-          ? db.from('profiles')
-              .select('id, full_name, role, phone')
-              .eq('organization_id', orgId)
-              .or(`full_name.ilike.${term},phone.ilike.${term}`)
-              .limit(10)
-          : Promise.resolve({ data: [] }),
-
-        isNumericQuery
-          ? db.from('product_barcodes')
-              .select('product_id, barcode')
-              .eq('organization_id', orgId)
-              .ilike('barcode', term)
-              .limit(10)
-          : Promise.resolve({ data: [] })
+      const [productsRes, suppliersRes, invoicesRes, receiptsRes, workersRes, barcodesRes] = await Promise.all([
+        db.from('products').select('id, name, sku, qty, category, price').eq('organization_id', orgId).is('deleted_at', null).or(`name.ilike.${term},sku.ilike.${term},category.ilike.${term}`).limit(15),
+        db.from('suppliers').select('id, name, specialty, phone').eq('organization_id', orgId).is('deleted_at', null).or(`name.ilike.${term},specialty.ilike.${term},phone.ilike.${term}`).limit(10),
+        db.from('invoices').select('id, invoice_number, created_at').eq('organization_id', orgId).ilike('invoice_number', term).limit(10),
+        db.from('receipts').select('id, receipt_number, created_at').eq('organization_id', orgId).ilike('receipt_number', term).limit(10),
+        canSeeWorkers ? db.from('profiles').select('id, full_name, role, phone').eq('organization_id', orgId).or(`full_name.ilike.${term},phone.ilike.${term}`).limit(10) : Promise.resolve({ data: [] }),
+        isNumericQuery ? db.from('product_barcodes').select('product_id, barcode').eq('organization_id', orgId).ilike('barcode', term).limit(10) : Promise.resolve({ data: [] })
       ]);
 
       const productMap = new Map();
+      (productsRes.data || []).forEach(p => { productMap.set(p.id, { ...p, _scores: [] }); });
 
-      (productsRes.data || []).forEach(p => {
-        productMap.set(p.id, { ...p, _scores: [] });
-      });
-
-      const missingIds = (barcodesRes.data || [])
-        .map(b => b.product_id)
-        .filter(id => !productMap.has(id));
-
+      const missingIds = (barcodesRes.data || []).map(b => b.product_id).filter(id => !productMap.has(id));
       if (missingIds.length > 0) {
-        const { data: extraProducts } = await db.from('products')
-          .select('id, name, sku, qty, category, price')
-          .is('deleted_at', null)
-          .in('id', missingIds);
-
-        (extraProducts || []).forEach(p => {
-          productMap.set(p.id, {
-            ...p,
-            _scores: [],
-            _viaBarcode: true
-          });
-        });
+        const { data: extraProducts } = await db.from('products').select('id, name, sku, qty, category, price').is('deleted_at', null).in('id', missingIds);
+        (extraProducts || []).forEach(p => { productMap.set(p.id, { ...p, _scores: [], _viaBarcode: true }); });
       }
 
       const scoredProducts = [];
-
       for (const p of productMap.values()) {
-        const scores = [
-          scoreMatch(normQ, p.name) * 1.0,
-          scoreMatch(normQ, p.sku) * 0.9,
-          scoreMatch(normQ, p.category || '') * 0.6,
-        ];
-
-        if (p._viaBarcode) {
-          scores.push(
-            scoreMatch(
-              normQ,
-              (barcodesRes.data || []).find(b => b.product_id === p.id)?.barcode || ''
-            ) * 0.9
-          );
-        }
-
+        const scores = [ scoreMatch(normQ, p.name) * 1.0, scoreMatch(normQ, p.sku) * 0.9, scoreMatch(normQ, p.category || '') * 0.6 ];
+        if (p._viaBarcode) scores.push(scoreMatch(normQ, (barcodesRes.data || []).find(b => b.product_id === p.id)?.barcode || '') * 0.9);
         const best = Math.max(...scores);
-
-        if (best > 0) {
-          scoredProducts.push({ ...p, score: best });
-        }
+        if (best > 0) scoredProducts.push({ ...p, score: best });
       }
-
       scoredProducts.sort((a, b) => b.score - a.score);
-
       const topProducts = scoredProducts.slice(0, 5);
 
-      const scoredSuppliers = (suppliersRes.data || [])
-        .map(s => ({
-          ...s,
-          score: Math.max(
-            scoreMatch(normQ, s.name) * 1.0,
-            scoreMatch(normQ, s.specialty || '') * 0.6,
-            scoreMatch(normQ, s.phone || '') * 0.7,
-          ),
-        }))
-        .filter(s => s.score > 0)
-        .sort((a, b) => b.score - a.score)
-        .slice(0, 3);
+      const scoredSuppliers = (suppliersRes.data || []).map(s => ({
+        ...s,
+        score: Math.max( scoreMatch(normQ, s.name) * 1.0, scoreMatch(normQ, s.specialty || '') * 0.6, scoreMatch(normQ, s.phone || '') * 0.7 )
+      })).filter(s => s.score > 0).sort((a, b) => b.score - a.score).slice(0, 3);
 
       const topInvoices = (invoicesRes.data || []).slice(0, 3);
       const topReceipts = (receiptsRes.data || []).slice(0, 3);
       const topWorkers = (workersRes.data || []).slice(0, 3);
-
       const groups = [];
 
-      if (topProducts.length) {
-        groups.push({
-          title: tr('search_group_products', 'المنتجات'),
-          items: topProducts.map(p => ({
-            type: 'product',
-            icon: 'fa-box',
-            highlighted: highlight(p.name, q),
-            subtitle: `${p.sku || '—'} • ${p.qty ?? 0}`,
-            url: `/products/detail.html?id=${p.id}`,
-          })),
-        });
-      }
-
-      if (scoredSuppliers.length) {
-        groups.push({
-          title: tr('search_group_suppliers', 'الموردون'),
-          items: scoredSuppliers.map(s => ({
-            type: 'supplier',
-            icon: 'fa-truck',
-            highlighted: highlight(s.name, q),
-            subtitle: s.specialty || s.phone || '',
-            url: `/suppliers/detail.html?id=${s.id}`,
-          })),
-        });
-      }
-
-      if (topInvoices.length) {
-        groups.push({
-          title: tr('search_group_invoices', 'الفواتير'),
-          items: topInvoices.map(inv => ({
-            type: 'invoice',
-            icon: 'fa-file-invoice',
-            highlighted: highlight(inv.invoice_number, q),
-            subtitle: new Date(inv.created_at).toLocaleDateString(),
-            url: `/invoice.html?id=${encodeURIComponent(inv.invoice_number)}`,
-          })),
-        });
-      }
-
-      if (topReceipts.length) {
-        groups.push({
-          title: tr('search_group_receipts', 'الإيصالات'),
-          items: topReceipts.map(r => ({
-            type: 'receipt',
-            icon: 'fa-receipt',
-            highlighted: highlight(r.receipt_number, q),
-            subtitle: new Date(r.created_at).toLocaleDateString(),
-            url: `/receipt.html?id=${r.id}`,
-          })),
-        });
-      }
-
-      if (topWorkers.length) {
-        groups.push({
-          title: tr('search_group_workers', 'العمال'),
-          items: topWorkers.map(w => ({
-            type: 'worker',
-            icon: 'fa-user',
-            highlighted: highlight(w.full_name, q),
-            subtitle:
-              (w.role === 'admin'
-                ? tr('mp_role_admin', 'مدير')
-                : tr('wk_role_worker', 'عامل')) +
-              (w.phone ? ` • ${w.phone}` : ''),
-            url: `/member-profile.html?id=${w.id}`,
-          })),
-        });
-      }
+      if (topProducts.length) groups.push({ title: tr('search_group_products', 'المنتجات'), items: topProducts.map(p => ({ type: 'product', icon: 'fa-box', highlighted: highlight(p.name, q), subtitle: `${p.sku || '—'} • ${p.qty ?? 0}`, url: `/products/detail.html?id=${p.id}` })) });
+      if (scoredSuppliers.length) groups.push({ title: tr('search_group_suppliers', 'الموردون'), items: scoredSuppliers.map(s => ({ type: 'supplier', icon: 'fa-truck', highlighted: highlight(s.name, q), subtitle: s.specialty || s.phone || '', url: `/suppliers/detail.html?id=${s.id}` })) });
+      if (topInvoices.length) groups.push({ title: tr('search_group_invoices', 'الفواتير'), items: topInvoices.map(inv => ({ type: 'invoice', icon: 'fa-file-invoice', highlighted: highlight(inv.invoice_number, q), subtitle: new Date(inv.created_at).toLocaleDateString(), url: `/invoice.html?id=${encodeURIComponent(inv.invoice_number)}` })) });
+      if (topReceipts.length) groups.push({ title: tr('search_group_receipts', 'الإيصالات'), items: topReceipts.map(r => ({ type: 'receipt', icon: 'fa-receipt', highlighted: highlight(r.receipt_number, q), subtitle: new Date(r.created_at).toLocaleDateString(), url: `/receipt.html?id=${r.id}` })) });
+      if (topWorkers.length) groups.push({ title: tr('search_group_workers', 'العمال'), items: topWorkers.map(w => ({ type: 'worker', icon: 'fa-user', highlighted: highlight(w.full_name, q), subtitle: (w.role === 'admin' ? tr('mp_role_admin', 'مدير') : tr('wk_role_worker', 'عامل')) + (w.phone ? ` • ${w.phone}` : ''), url: `/member-profile.html?id=${w.id}` })) });
 
       if (groups.length === 0 && safeQ.length > 3) {
-        const shortQ = safeQ.slice(
-          0,
-          Math.max(3, Math.floor(safeQ.length * 0.6))
-        );
-
-        return performShortSearch(
-          shortQ,
-          q,
-          orgId,
-          canSeeWorkers,
-          groups
-        );
+        const shortQ = safeQ.slice(0, Math.max(3, Math.floor(safeQ.length * 0.6)));
+        return performShortSearch(shortQ, q, orgId, canSeeWorkers, groups);
       }
 
       renderResults(groups);
     } catch (err) {
       console.error('Search error:', err);
-
-      dropdown.innerHTML = `
-        <div class="search-no-results">
-          ${tr('search_error', 'خطأ في البحث')}
-        </div>
-      `;
+      dropdown.innerHTML = `<div class="search-no-results">${tr('search_error', 'خطأ في البحث')}</div>`;
     }
   }
-
-  // ============================================
-  // البحث التقريبي
-  // ============================================
 
   async function performShortSearch(shortQ, originalQuery, orgId, canSeeWorkers, existingGroups) {
     try {
       const term = `%${shortQ}%`;
-
-      const { data: products } = await db.from('products')
-        .select('id, name, sku, qty')
-        .eq('organization_id', orgId)
-        .is('deleted_at', null)
-        .or(`name.ilike.${term},sku.ilike.${term}`)
-        .limit(5);
+      const { data: products } = await db.from('products').select('id, name, sku, qty').eq('organization_id', orgId).is('deleted_at', null).or(`name.ilike.${term},sku.ilike.${term}`).limit(5);
 
       if (products?.length) {
-        existingGroups.push({
-          title: tr('search_group_products', 'المنتجات') +
-            ` (${tr('search_approx', 'قد تقصد')})`,
-          items: products.map(p => ({
-            type: 'product',
-            icon: 'fa-box',
-            highlighted: highlight(p.name, originalQuery),
-            subtitle: `${p.sku || '—'} • ${p.qty ?? 0}`,
-            url: `/products/detail.html?id=${p.id}`,
-          })),
-        });
+        existingGroups.push({ title: tr('search_group_products', 'المنتجات') + ` (${tr('search_approx', 'قد تقصد')})`, items: products.map(p => ({ type: 'product', icon: 'fa-box', highlighted: highlight(p.name, originalQuery), subtitle: `${p.sku || '—'} • ${p.qty ?? 0}`, url: `/products/detail.html?id=${p.id}` })) });
       }
-
       renderResults(existingGroups);
     } catch (e) {
       renderResults(existingGroups);
     }
   }
 
-  // ============================================
-  // أحداث البحث
-  // ============================================
-
   input.addEventListener('input', (e) => {
     clearTimeout(debounceTimer);
-
     const q = e.target.value;
-
-    if (q.trim().length === 0) {
-      showHistory();
-      return;
-    }
-
-    if (q.trim().length < 1) {
-      hideDropdown();
-      return;
-    }
-
+    if (q.trim().length === 0) { showHistory(); return; }
+    if (q.trim().length < 1) { hideDropdown(); return; }
     debounceTimer = setTimeout(() => performSearch(q), 250);
   });
 
   input.addEventListener('focus', () => {
-    if (input.value.trim().length === 0) {
-      showHistory();
-    } else if (input.value.trim().length >= 1) {
-      performSearch(input.value);
-    }
+    if (input.value.trim().length === 0) showHistory();
+    else if (input.value.trim().length >= 1) performSearch(input.value);
   });
 
   document.addEventListener('pointerdown', (e) => {
-    if (!e.target.closest('.search')) {
-      hideDropdown();
-    }
+    if (!e.target.closest('.search')) hideDropdown();
   });
 
   input.addEventListener('keydown', (e) => {
     const items = dropdown.querySelectorAll('.search-result-item');
-
-    if (e.key === 'Escape') {
-      hideDropdown();
-      input.blur();
-    } else if (e.key === 'ArrowDown') {
+    if (e.key === 'Escape') { hideDropdown(); input.blur(); }
+    else if (e.key === 'ArrowDown') {
       e.preventDefault();
-
       if (!items.length) return;
-
       activeIndex = (activeIndex + 1) % items.length;
-
-      items.forEach((el, i) => {
-        el.classList.toggle('active', i === activeIndex);
-      });
-
+      items.forEach((el, i) => el.classList.toggle('active', i === activeIndex));
       items[activeIndex]?.scrollIntoView({ block: 'nearest' });
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
-
       if (!items.length) return;
-
       activeIndex = (activeIndex - 1 + items.length) % items.length;
-
-      items.forEach((el, i) => {
-        el.classList.toggle('active', i === activeIndex);
-      });
-
+      items.forEach((el, i) => el.classList.toggle('active', i === activeIndex));
       items[activeIndex]?.scrollIntoView({ block: 'nearest' });
     } else if (e.key === 'Enter') {
       e.preventDefault();
-
       const target = items[activeIndex] || items[0];
-
       if (target) {
         const url = target.getAttribute('href');
-
         if (url) {
           saveToHistory(currentQuery || input.value);
           hideDropdown();
-
           const iframe = document.getElementById('main-content');
-
           if (iframe) {
             window.showPageProgress();
+            // إعلام النظام بأننا ننقل الصفحة برمجياً
+            const evt = new CustomEvent('programmaticNav'); 
+            window.dispatchEvent(evt);
+
+            window.history.pushState({ path: url }, '', url);
             iframe.src = url;
           }
-
-          window.history.pushState({ path: url }, '', url);
-
-          document.querySelectorAll('.nav-item').forEach(nav => {
-            nav.classList.remove('active');
-          });
-
+          document.querySelectorAll('.nav-item').forEach(nav => nav.classList.remove('active'));
           const bodyEl = document.getElementById('app-body');
-
           if (bodyEl && !window.matchMedia('(max-width: 768px)').matches) {
             bodyEl.classList.add('sidebar-mini');
             localStorage.setItem('sidebar_mini', 'true');
@@ -1103,30 +853,25 @@ async function initGlobalSearch() {
       }
     }
   });
-
   input.value = '';
 }
 
-// ============================================
-// استقبال الرسائل من الإطار الداخلي
-// ============================================
-
 window.addEventListener('message', (event) => {
   const data = event.data;
-
   if (!data || typeof data !== 'object') return;
 
   if (data.type === 'PRODUCT_SELECTED' && data.productId) {
     const url = `/products/detail.html?id=${encodeURIComponent(data.productId)}`;
-
     const iframe = document.getElementById('main-content');
-
     if (iframe) {
       window.showPageProgress();
+      // إعلام النظام بأننا ننقل الصفحة برمجياً
+      const evt = new CustomEvent('programmaticNav'); 
+      window.dispatchEvent(evt);
+
+      window.history.pushState({ path: url }, '', url);
       iframe.src = url;
     }
-
-    window.history.pushState({ path: url }, '', url);
   }
 });
 
@@ -1139,65 +884,30 @@ window.__audioCtx = null;
 function unlockAudio() {
   if (!window.__audioCtx) {
     try {
-      window.__audioCtx = new (
-        window.AudioContext || window.webkitAudioContext
-      )();
-
-      console.log('🔊 AudioContext created:', window.__audioCtx.state);
-    } catch (e) {
-      console.warn('Audio init failed:', e);
-      return;
-    }
+      window.__audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    } catch (e) { return; }
   }
-
-  if (window.__audioCtx.state === 'suspended') {
-    window.__audioCtx.resume().then(() => {
-      console.log('🔊 AudioContext resumed:', window.__audioCtx.state);
-    });
-  }
+  if (window.__audioCtx.state === 'suspended') window.__audioCtx.resume();
 }
 
-['click', 'touchstart', 'keydown'].forEach(evt => {
-  document.addEventListener(evt, unlockAudio, { passive: true });
-});
+['click', 'touchstart', 'keydown'].forEach(evt => document.addEventListener(evt, unlockAudio, { passive: true }));
 
 window.playNotificationAlerts = async function () {
-  console.log('🎵 playNotificationAlerts called');
-
   const masterOn = localStorage.getItem('notif_master') !== 'false';
   const soundOn = localStorage.getItem('notif_sound') !== 'false';
   const vibrateOn = localStorage.getItem('notif_vibrate') !== 'false';
   const selectedTone = localStorage.getItem('notif_tone') || 'default';
 
-  console.log('⚙️ Settings:', {
-    masterOn,
-    soundOn,
-    vibrateOn,
-    selectedTone
-  });
-
-  if (!masterOn) {
-    console.log('⏸️ Master switch OFF, skipping');
-    return;
-  }
+  if (!masterOn) return;
 
   if (soundOn && selectedTone !== 'none') {
     try {
-      if (!window.__audioCtx) {
-        window.__audioCtx = new (
-          window.AudioContext || window.webkitAudioContext
-        )();
-      }
-
-      if (window.__audioCtx.state === 'suspended') {
-        await window.__audioCtx.resume();
-      }
+      if (!window.__audioCtx) window.__audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (window.__audioCtx.state === 'suspended') await window.__audioCtx.resume();
 
       const now = window.__audioCtx.currentTime;
-
       const osc = window.__audioCtx.createOscillator();
       const gain = window.__audioCtx.createGain();
-
       osc.connect(gain);
       gain.connect(window.__audioCtx.destination);
 
@@ -1205,65 +915,38 @@ window.playNotificationAlerts = async function () {
         osc.type = 'sine';
         osc.frequency.setValueAtTime(880, now);
         osc.frequency.setValueAtTime(1320, now + 0.15);
-
         gain.gain.setValueAtTime(0.4, now);
         gain.gain.exponentialRampToValueAtTime(0.001, now + 0.4);
-
-        osc.start(now);
-        osc.stop(now + 0.4);
+        osc.start(now); osc.stop(now + 0.4);
       } else if (selectedTone === 'chime') {
         osc.type = 'triangle';
         osc.frequency.setValueAtTime(600, now);
         osc.frequency.exponentialRampToValueAtTime(800, now + 0.2);
         osc.frequency.exponentialRampToValueAtTime(600, now + 0.4);
-
         gain.gain.setValueAtTime(0.3, now);
         gain.gain.exponentialRampToValueAtTime(0.001, now + 0.6);
-
-        osc.start(now);
-        osc.stop(now + 0.6);
+        osc.start(now); osc.stop(now + 0.6);
       } else if (selectedTone === 'alert') {
         osc.type = 'square';
         osc.frequency.setValueAtTime(1000, now);
-
         gain.gain.setValueAtTime(0.1, now);
         gain.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
-
-        for (let i = 0; i < 3; i++) {
-          osc.start(now + (i * 0.2));
-          osc.stop(now + (i * 0.2) + 0.1);
-        }
+        for (let i = 0; i < 3; i++) { osc.start(now + (i * 0.2)); osc.stop(now + (i * 0.2) + 0.1); }
       } else if (selectedTone === 'bell') {
         osc.type = 'sine';
         osc.frequency.setValueAtTime(1200, now);
-
         gain.gain.setValueAtTime(0.4, now);
         gain.gain.exponentialRampToValueAtTime(0.001, now + 1.2);
-
-        osc.start(now);
-        osc.stop(now + 1.2);
+        osc.start(now); osc.stop(now + 1.2);
       }
-
-      console.log('🎵 Sound played successfully:', selectedTone);
-    } catch (e) {
-      console.error('❌ Sound error:', e);
-    }
+    } catch (e) { console.error(e); }
   }
 
-  if (vibrateOn && navigator.vibrate) {
-    navigator.vibrate([200, 100, 200]);
-    console.log('📳 Vibration triggered');
-  }
+  if (vibrateOn && navigator.vibrate) navigator.vibrate([200, 100, 200]);
 };
-
-// ============================================
-// دعم التنقل الذكي في التطبيق المثبت (PWA)
-// ============================================
 
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.addEventListener('message', event => {
-    if (event.data && event.data.type === 'NAVIGATE') {
-      window.location.href = event.data.url;
-    }
+    if (event.data && event.data.type === 'NAVIGATE') window.location.href = event.data.url;
   });
 }
