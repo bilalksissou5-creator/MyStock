@@ -5,7 +5,7 @@
 // ✅ إضافة زر التقارير الرئيسية
 // ✅ إخفاء العناصر المحذوفة من البحث الشامل
 // ✅ إضافة شريط تحميل تدريجي عند التنقل بين الصفحات
-// ✅ مزامنة سجل التنقل (History) لدعم زر الرجوع في الهاتف والحاسوب
+// ✅ مزامنة سجل التنقل الذكي (History) لدعم زر الرجوع بترتيب
 // ============================================
 
 const ALLOWED_PAGES = [
@@ -300,7 +300,6 @@ function renderLayout(activePage) {
   if (window.applyLanguage) window.applyLanguage();
 
   const mainIframe = document.getElementById('main-content');
-  let isNavigatingProgrammatically = false; // متغير لمنع التكرار في الـ History
 
   // ============================================
   // تسجيل الخروج
@@ -368,13 +367,26 @@ function renderLayout(activePage) {
       if (link.id === 'logout-btn') return;
 
       const targetUrl = link.getAttribute('href');
+      const currentUrl = window.location.pathname + window.location.search;
+
+      // تجاهل النقر إذا كنا في نفس الصفحة بالفعل
+      if (targetUrl === currentUrl) {
+        if (isMobile()) bodyEl.classList.add('sidebar-hidden-mobile');
+        return;
+      }
 
       if (targetUrl && targetUrl !== '#') {
         window.showPageProgress();
         
-        // إعلام النظام بأننا نغير الصفحة برمجياً
-        isNavigatingProgrammatically = true;
+        // تحديث السجل الرئيسي للمتصفح
         window.history.pushState({ path: targetUrl }, '', targetUrl);
+        
+        // تحديث الإطار باستخدام replace لتجنب تكرار السجل داخل الإطار
+        try {
+          mainIframe.contentWindow.location.replace(targetUrl);
+        } catch (err) {
+          mainIframe.src = targetUrl;
+        }
       }
 
       document.querySelectorAll('.nav-item').forEach(el => {
@@ -393,7 +405,7 @@ function renderLayout(activePage) {
   });
 
   // ============================================
-  // 1. مزامنة سجل التنقل (عند التحميل)
+  // مزامنة سجل التنقل عند تحميل الإطار
   // ============================================
   if (mainIframe) {
     mainIframe.addEventListener('load', () => {
@@ -406,18 +418,13 @@ function renderLayout(activePage) {
         if (iframeUrl.origin !== window.location.origin) return;
 
         const iframePath = iframeUrl.pathname + iframeUrl.search;
+        const parentPath = window.location.pathname + window.location.search;
 
-        // حفظ آخر صفحة تمت زيارتها (مفيد عند إعادة فتح التطبيق)
+        // حفظ آخر صفحة تمت زيارتها
         localStorage.setItem('mystock_last_visited_page', iframePath);
 
-        // إذا كان التغيير قد حدث بسبب الكود (القائمة الجانبية أو popstate)، لا تقم بإضافة سجل جديد
-        if (isNavigatingProgrammatically) {
-          isNavigatingProgrammatically = false;
-          return; 
-        }
-
-        // إذا تم التغيير من داخل الإطار نفسه (مثل الضغط على منتج)، أضفه لسجل المتصفح
-        if (window.location.pathname + window.location.search !== iframePath) {
+        // إذا تم التغيير من داخل الإطار (مثل الضغط على منتج)، نضيفه لسجل المتصفح
+        if (iframePath !== parentPath) {
           window.history.pushState({ path: iframePath }, '', iframePath);
         }
 
@@ -433,21 +440,29 @@ function renderLayout(activePage) {
   }
 
   // ============================================
-  // 2. دعم زر الرجوع (في الهاتف أو المتصفح)
+  // دعم زر الرجوع (الرجوع الذكي بترتيب)
   // ============================================
   window.addEventListener('popstate', (e) => {
-    const iframe = document.getElementById('main-content');
-    if (!iframe) return;
+    if (!mainIframe) return;
 
     const path = e.state && e.state.path
       ? e.state.path
       : (window.location.pathname + window.location.search);
 
+    // إذا كنا بالفعل في هذه الصفحة، لا تفعل شيئاً
+    try {
+      const currentIframePath = mainIframe.contentWindow.location.pathname + mainIframe.contentWindow.location.search;
+      if (currentIframePath === path) return;
+    } catch (err) {}
+
     window.showPageProgress();
     
-    // منع حدث التحميل من إضافة سجل جديد
-    isNavigatingProgrammatically = true; 
-    iframe.src = path;
+    // تحميل الصفحة السابقة في الإطار باستخدام replace (لتجنب إضافة سجل للإطار)
+    try {
+      mainIframe.contentWindow.location.replace(path);
+    } catch (err) {
+      mainIframe.src = path;
+    }
 
     document.querySelectorAll('.nav-item').forEach(el => {
       el.classList.remove('active');
@@ -669,12 +684,16 @@ async function initGlobalSearch() {
           const iframe = document.getElementById('main-content');
           if (iframe) {
             window.showPageProgress();
-            // إعلام النظام بأننا ننقل الصفحة برمجياً
-            const evt = new CustomEvent('programmaticNav'); 
-            window.dispatchEvent(evt);
-
+            
+            // تحديث السجل الرئيسي
             window.history.pushState({ path: url }, '', url);
-            iframe.src = url;
+            
+            // تحديث الإطار باستخدام replace
+            try {
+              iframe.contentWindow.location.replace(url);
+            } catch (err) {
+              iframe.src = url;
+            }
           }
 
           document.querySelectorAll('.nav-item').forEach(nav => {
@@ -828,16 +847,20 @@ async function initGlobalSearch() {
         if (url) {
           saveToHistory(currentQuery || input.value);
           hideDropdown();
+          
           const iframe = document.getElementById('main-content');
           if (iframe) {
             window.showPageProgress();
-            // إعلام النظام بأننا ننقل الصفحة برمجياً
-            const evt = new CustomEvent('programmaticNav'); 
-            window.dispatchEvent(evt);
-
+            
             window.history.pushState({ path: url }, '', url);
-            iframe.src = url;
+            
+            try {
+              iframe.contentWindow.location.replace(url);
+            } catch (err) {
+              iframe.src = url;
+            }
           }
+
           document.querySelectorAll('.nav-item').forEach(nav => nav.classList.remove('active'));
           const bodyEl = document.getElementById('app-body');
           if (bodyEl && !window.matchMedia('(max-width: 768px)').matches) {
@@ -865,12 +888,14 @@ window.addEventListener('message', (event) => {
     const iframe = document.getElementById('main-content');
     if (iframe) {
       window.showPageProgress();
-      // إعلام النظام بأننا ننقل الصفحة برمجياً
-      const evt = new CustomEvent('programmaticNav'); 
-      window.dispatchEvent(evt);
-
+      
       window.history.pushState({ path: url }, '', url);
-      iframe.src = url;
+      
+      try {
+        iframe.contentWindow.location.replace(url);
+      } catch (err) {
+        iframe.src = url;
+      }
     }
   }
 });
