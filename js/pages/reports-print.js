@@ -1,4 +1,3 @@
-
 // ============================================
 // صفحة طباعة التقارير (Reports Print)
 // MyStock - Product Additions Report
@@ -10,6 +9,7 @@
 // ✅ تكرار عناوين الأعمدة في الصفحات التالية
 // ✅ التوقيع والختم في نهاية التقرير
 // ✅ زر طباعة يدوي
+// ✅ ترجمة شاملة لجميع أنواع الوحدات (كلم، لتر، مل، إلخ)
 // ============================================
 
 document.addEventListener('DOMContentLoaded', async () => {
@@ -28,7 +28,6 @@ document.addEventListener('DOMContentLoaded', async () => {
     try {
       if (window.t) {
         const value = window.t(key);
-
         if (value && value !== key) {
           return value;
         }
@@ -36,8 +35,69 @@ document.addEventListener('DOMContentLoaded', async () => {
     } catch (error) {
       console.warn('Translation error:', key, error);
     }
-
     return fallback;
+  };
+
+  // ✅ قاموس شامل لترجمة الوحدات
+  const translateUnit = (unit) => {
+    if (!unit) return '-';
+    
+    const lang = window.getCurrentLang ? window.getCurrentLang() : 'ar';
+    if (lang === 'ar') return unit;
+    
+    // تنظيف النص من المسافات الزائدة
+    const cleanUnit = String(unit).trim();
+
+    const translations = {
+      // قطعة
+      'قطعة': { en: 'Piece', fr: 'Pièce' },
+      'قطع': { en: 'Pieces', fr: 'Pièces' },
+      
+      // كرتونة
+      'كرتونة': { en: 'Carton', fr: 'Carton' },
+      'كرتون': { en: 'Cartons', fr: 'Cartons' },
+      
+      // كيلوغرام (كغ / كلم / كيلو)
+      'كيلوغرام': { en: 'Kilogram', fr: 'Kilogramme' },
+      'كغ': { en: 'Kg', fr: 'Kg' },
+      'كلم': { en: 'Kg', fr: 'Kg' },
+      'كيلو': { en: 'Kilo', fr: 'Kilo' },
+      
+      // غرام
+      'غرام': { en: 'Gram', fr: 'Gramme' },
+      'غ': { en: 'g', fr: 'g' },
+      
+      // لتر
+      'لتر': { en: 'Liter', fr: 'Litre' },
+      'ل': { en: 'L', fr: 'L' },
+      
+      // مليلتر
+      'مل': { en: 'ml', fr: 'ml' },
+      'مليلتر': { en: 'Milliliter', fr: 'Millilitre' },
+      
+      // متر
+      'متر': { en: 'Meter', fr: 'Mètre' },
+      'م': { en: 'm', fr: 'm' },
+      
+      // علبة
+      'علبة': { en: 'Box', fr: 'Boîte' },
+      'علب': { en: 'Boxes', fr: 'Boîtes' },
+      
+      // كيس
+      'كيس': { en: 'Bag', fr: 'Sac' },
+      'أكياس': { en: 'Bags', fr: 'Sacs' },
+      
+      // طن
+      'طن': { en: 'Ton', fr: 'Tonne' },
+      
+      // حزمة
+      'حزمة': { en: 'Pack', fr: 'Paquet' }
+    };
+    
+    // إذا كانت الوحدة موجودة في القاموس، ترجمها. وإلا اطبعها كما هي.
+    return translations[cleanUnit] && translations[cleanUnit][lang] 
+      ? translations[cleanUnit][lang] 
+      : cleanUnit;
   };
 
   const escapeHTML = (value) => {
@@ -59,13 +119,11 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (Array.isArray(value)) {
       return value[0] || null;
     }
-
     return value || null;
   };
 
   const formatNumber = (value) => {
     const number = Number(value || 0);
-
     return new Intl.NumberFormat('fr-FR', {
       maximumFractionDigits: 2
     }).format(number);
@@ -73,7 +131,6 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   const formatQuantity = (value) => {
     const number = Number(value || 0);
-
     return new Intl.NumberFormat('fr-FR', {
       maximumFractionDigits: 3
     }).format(number);
@@ -81,45 +138,27 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   const formatDate = (value) => {
     if (!value) return '-';
-
     const date = new Date(value);
-
     if (Number.isNaN(date.getTime())) return '-';
-
     return date.toLocaleDateString(
       document.documentElement.lang || 'ar',
-      {
-        year: 'numeric',
-        month: '2-digit',
-        day: '2-digit'
-      }
+      { year: 'numeric', month: '2-digit', day: '2-digit' }
     );
   };
 
   const formatTime = (value) => {
     if (!value) return '-';
-
     const date = new Date(value);
-
     if (Number.isNaN(date.getTime())) return '-';
-
     return date.toLocaleTimeString(
       document.documentElement.lang || 'ar',
-      {
-        hour: '2-digit',
-        minute: '2-digit'
-      }
+      { hour: '2-digit', minute: '2-digit' }
     );
   };
 
   const showError = (message) => {
     container.innerHTML = `
-      <div style="
-        padding: 30px;
-        text-align: center;
-        color: #b91c1c;
-        font-size: 15px;
-      ">
+      <div style="padding: 30px; text-align: center; color: #b91c1c; font-size: 15px;">
         ${escapeHTML(message)}
       </div>
     `;
@@ -131,7 +170,6 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   try {
     const params = new URLSearchParams(window.location.search);
-
     const startParam = params.get('start');
     const endParam = params.get('end');
     const period = params.get('period') || 'today';
@@ -143,11 +181,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     const start = new Date(startParam);
     const end = new Date(endParam);
 
-    if (
-      Number.isNaN(start.getTime()) ||
-      Number.isNaN(end.getTime()) ||
-      start > end
-    ) {
+    if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || start > end) {
       throw new Error('فترة التقرير غير صحيحة.');
     }
 
@@ -156,7 +190,6 @@ document.addEventListener('DOMContentLoaded', async () => {
     // ==========================================
 
     const user = await requireAuth();
-
     if (!user) return;
 
     if (window.applyLanguage) {
@@ -167,18 +200,13 @@ document.addEventListener('DOMContentLoaded', async () => {
     // جلب بيانات المؤسسة
     // ==========================================
 
-    const {
-      data: profile,
-      error: profileError
-    } = await db
+    const { data: profile, error: profileError } = await db
       .from('profiles')
       .select('organization_id, organizations(name)')
       .eq('id', user.id)
       .single();
 
-    if (profileError) {
-      throw profileError;
-    }
+    if (profileError) throw profileError;
 
     if (!profile || !profile.organization_id) {
       throw new Error('تعذر تحديد المؤسسة الخاصة بالمستخدم.');
@@ -193,7 +221,6 @@ document.addEventListener('DOMContentLoaded', async () => {
     // ==========================================
 
     const items = [];
-
     const batchSize = 500;
     let from = 0;
     let hasMore = true;
@@ -201,10 +228,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     while (hasMore) {
       const to = from + batchSize - 1;
 
-      const {
-        data: batch,
-        error
-      } = await db
+      const { data: batch, error } = await db
         .from('stock_movements')
         .select(`
           id,
@@ -227,12 +251,9 @@ document.addEventListener('DOMContentLoaded', async () => {
         .order('created_at', { ascending: false })
         .range(from, to);
 
-      if (error) {
-        throw error;
-      }
+      if (error) throw error;
 
       const currentBatch = batch || [];
-
       items.push(...currentBatch);
 
       if (currentBatch.length < batchSize) {
@@ -241,7 +262,6 @@ document.addEventListener('DOMContentLoaded', async () => {
         from += batchSize;
       }
 
-      // إتاحة فرصة للمتصفح بين الدفعات
       await nextFrame();
     }
 
@@ -254,7 +274,6 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     items.forEach(item => {
       const product = getRelation(item.products);
-
       const quantity = Number(item.quantity || 0);
       const price = Number(product?.price || 0);
 
@@ -275,7 +294,6 @@ document.addEventListener('DOMContentLoaded', async () => {
     };
 
     const periodText = periodMap[period] || periodMap.custom;
-
     const printDate = new Date();
 
     // ==========================================
@@ -285,146 +303,61 @@ document.addEventListener('DOMContentLoaded', async () => {
     container.innerHTML = `
       <div class="print-header">
         <h1>${escapeHTML(orgName)}</h1>
-
-        <h2>
-          ${escapeHTML(
-            tr('reports_title', 'تقرير إضافة المنتجات')
-          )}
-        </h2>
+        <h2>${escapeHTML(tr('reports_title', 'تقرير إضافة المنتجات'))}</h2>
 
         <div class="print-meta">
           <span>
-            <strong>
-              ${escapeHTML(
-                tr('reports_period_type', 'نوع الفترة')
-              )}:
-            </strong>
+            <strong>${escapeHTML(tr('reports_period_type', 'نوع الفترة'))}:</strong>
             ${escapeHTML(periodText)}
           </span>
-
           <span>
-            <strong>
-              ${escapeHTML(
-                tr('reports_date_range', 'الفترة')
-              )}:
-            </strong>
-            ${escapeHTML(formatDate(start))}
-            -
-            ${escapeHTML(formatDate(end))}
+            <strong>${escapeHTML(tr('reports_date_range', 'الفترة'))}:</strong>
+            ${escapeHTML(formatDate(start))} - ${escapeHTML(formatDate(end))}
           </span>
-
           <span>
-            <strong>
-              ${escapeHTML(
-                tr('reports_print_date', 'تاريخ الطباعة')
-              )}:
-            </strong>
-            ${escapeHTML(formatDate(printDate))}
-            ${escapeHTML(formatTime(printDate))}
+            <strong>${escapeHTML(tr('reports_print_date', 'تاريخ الطباعة'))}:</strong>
+            ${escapeHTML(formatDate(printDate))} ${escapeHTML(formatTime(printDate))}
           </span>
         </div>
       </div>
 
       <div class="summary-row">
         <div class="summary-box">
-          <div class="summary-title">
-            ${escapeHTML(
-              tr('reports_total_operations', 'عدد العمليات')
-            )}
-          </div>
-
-          <div class="summary-val">
-            ${formatNumber(items.length)}
-          </div>
+          <div class="summary-title">${escapeHTML(tr('reports_total_operations', 'عدد العمليات'))}</div>
+          <div class="summary-val">${formatNumber(items.length)}</div>
         </div>
-
         <div class="summary-box">
-          <div class="summary-title">
-            ${escapeHTML(
-              tr('reports_total_quantity', 'إجمالي الكمية')
-            )}
-          </div>
-
-          <div class="summary-val">
-            ${formatQuantity(totalQty)}
-          </div>
+          <div class="summary-title">${escapeHTML(tr('reports_total_quantity', 'إجمالي الكمية'))}</div>
+          <div class="summary-val">${formatQuantity(totalQty)}</div>
         </div>
-
         <div class="summary-box">
-          <div class="summary-title">
-            ${escapeHTML(
-              tr('reports_total_value', 'إجمالي القيمة')
-            )}
-          </div>
-
-          <div class="summary-val">
-            ${formatNumber(totalVal)}
-            <span class="currency-symbol">DH</span>
-          </div>
+          <div class="summary-title">${escapeHTML(tr('reports_total_value', 'إجمالي القيمة'))}</div>
+          <div class="summary-val">${formatNumber(totalVal)} <span class="currency-symbol">DH</span></div>
         </div>
       </div>
 
       <table class="report-table">
         <thead>
           <tr>
-            <th>${escapeHTML(
-              tr('reports_time', 'الوقت')
-            )}</th>
-
-            <th>${escapeHTML(
-              tr('reports_date_only', 'التاريخ')
-            )}</th>
-
-            <th>${escapeHTML(
-              tr('reports_user', 'المستخدم')
-            )}</th>
-
-            <th>${escapeHTML(
-              tr('reports_supplier', 'المورد')
-            )}</th>
-
-            <th>${escapeHTML(
-              tr('reports_product', 'المنتج')
-            )}</th>
-
-            <th>${escapeHTML(
-              tr('reports_qty', 'الكمية')
-            )}</th>
-
-            <th>${escapeHTML(
-              tr('reports_unit', 'الوحدة')
-            )}</th>
-
-            <th>${escapeHTML(
-              tr('reports_unit_price', 'سعر الشراء')
-            )}</th>
-
-            <th>${escapeHTML(
-              tr('reports_total_value', 'القيمة الإجمالية')
-            )}</th>
+            <th>${escapeHTML(tr('reports_time', 'الوقت'))}</th>
+            <th>${escapeHTML(tr('reports_date_only', 'التاريخ'))}</th>
+            <th>${escapeHTML(tr('reports_user', 'المستخدم'))}</th>
+            <th>${escapeHTML(tr('reports_supplier', 'المورد'))}</th>
+            <th>${escapeHTML(tr('reports_product', 'المنتج'))}</th>
+            <th>${escapeHTML(tr('reports_qty', 'الكمية'))}</th>
+            <th>${escapeHTML(tr('reports_unit', 'الوحدة'))}</th>
+            <th>${escapeHTML(tr('reports_unit_price', 'سعر الشراء'))}</th>
+            <th>${escapeHTML(tr('reports_total_value', 'القيمة الإجمالية'))}</th>
           </tr>
         </thead>
-
         <tbody id="report-rows"></tbody>
-
         <tfoot>
           <tr>
-            <td colspan="5">
-              ${escapeHTML(
-                tr('reports_grand_total', 'الإجمالي')
-              )}
-            </td>
-
+            <td colspan="5">${escapeHTML(tr('reports_grand_total', 'الإجمالي'))}</td>
             <td>${formatQuantity(totalQty)}</td>
-
             <td>-</td>
-
             <td>-</td>
-
-            <td>
-              ${formatNumber(totalVal)}
-              <span class="currency-symbol">DH</span>
-            </td>
+            <td>${formatNumber(totalVal)} <span class="currency-symbol">DH</span></td>
           </tr>
         </tfoot>
       </table>
@@ -432,82 +365,34 @@ document.addEventListener('DOMContentLoaded', async () => {
       <table class="sig-table">
         <tr>
           <td>
-            <p>
-              ${escapeHTML(
-                tr('reports_manager_sig', 'توقيع المسؤول')
-              )}
-            </p>
-
+            <p>${escapeHTML(tr('reports_manager_sig', 'توقيع المسؤول'))}</p>
             <div class="sig-line"></div>
           </td>
-
           <td>
-            <p>
-              ${escapeHTML(
-                tr('reports_org_stamp', 'ختم المؤسسة')
-              )}
-            </p>
-
+            <p>${escapeHTML(tr('reports_org_stamp', 'ختم المؤسسة'))}</p>
             <div class="stamp-circle"></div>
           </td>
         </tr>
       </table>
 
-      <div class="no-print" style="
-        text-align: center;
-        margin: 25px 0;
-      ">
-        <button
-          type="button"
-          id="print-report-btn"
-          style="
-            background: #111827;
-            color: #fff;
-            border: none;
-            border-radius: 7px;
-            padding: 12px 30px;
-            font-size: 15px;
-            font-weight: bold;
-            cursor: pointer;
-          "
-        >
+      <div class="no-print" style="text-align: center; margin: 25px 0;">
+        <button type="button" id="print-report-btn" style="background: #111827; color: #fff; border: none; border-radius: 7px; padding: 12px 30px; font-size: 15px; font-weight: bold; cursor: pointer;">
           <i class="fa-solid fa-print"></i>
-          ${escapeHTML(
-            tr('reports_print', 'طباعة التقرير')
-          )}
+          ${escapeHTML(tr('reports_print', 'طباعة التقرير'))}
         </button>
-
-        <p
-          id="print-status"
-          style="
-            display: none;
-            margin-top: 10px;
-            color: #b91c1c;
-            font-size: 13px;
-          "
-        ></p>
+        <p id="print-status" style="display: none; margin-top: 10px; color: #b91c1c; font-size: 13px;"></p>
       </div>
     `;
 
     // ==========================================
     // إدراج العمليات على دفعات في الجدول
-    // لا نضع حداً لعدد الصفوف في الصفحة.
-    // المتصفح يتولى استمرار الجدول على صفحات A4.
     // ==========================================
 
     const tbody = document.getElementById('report-rows');
-
     const renderBatchSize = 100;
 
-    for (
-      let index = 0;
-      index < items.length;
-      index += renderBatchSize
-    ) {
-      const currentItems = items.slice(
-        index,
-        index + renderBatchSize
-      );
+    for (let index = 0; index < items.length; index += renderBatchSize) {
+      const currentItems = items.slice(index, index + renderBatchSize);
 
       const rowsHTML = currentItems.map(item => {
         const product = getRelation(item.products);
@@ -517,49 +402,27 @@ document.addEventListener('DOMContentLoaded', async () => {
         const quantity = Number(item.quantity || 0);
         const price = Number(product?.price || 0);
         const total = quantity * price;
-
         const date = item.created_at;
+
+        // ✅ استخدام دالة ترجمة الوحدات
+        const unitDisplay = translateUnit(product?.unit);
 
         return `
           <tr>
             <td>${escapeHTML(formatTime(date))}</td>
-
             <td>${escapeHTML(formatDate(date))}</td>
-
-            <td>
-              ${escapeHTML(
-                movementProfile?.full_name || '-'
-              )}
-            </td>
-
-            <td>
-              ${escapeHTML(
-                supplier?.name || '-'
-              )}
-            </td>
-
-            <td>
-              ${escapeHTML(
-                product?.name || '-'
-              )}
-            </td>
-
+            <td>${escapeHTML(movementProfile?.full_name || '-')}</td>
+            <td>${escapeHTML(supplier?.name || '-')}</td>
+            <td>${escapeHTML(product?.name || '-')}</td>
             <td>${formatQuantity(quantity)}</td>
-
-            <td>
-              ${escapeHTML(product?.unit || '-')}
-            </td>
-
+            <td>${escapeHTML(unitDisplay)}</td>
             <td>${formatNumber(price)}</td>
-
             <td>${formatNumber(total)}</td>
           </tr>
         `;
       }).join('');
 
       tbody.insertAdjacentHTML('beforeend', rowsHTML);
-
-      // إتاحة فرصة للمتصفح لمعالجة الجدول الطويل
       await nextFrame();
     }
 
@@ -567,36 +430,22 @@ document.addEventListener('DOMContentLoaded', async () => {
     // عنوان الصفحة
     // ==========================================
 
-    document.title =
-      `${orgName} - ${tr(
-        'reports_title',
-        'تقرير إضافة المنتجات'
-      )}`;
+    document.title = `${orgName} - ${tr('reports_title', 'تقرير إضافة المنتجات')}`;
 
     // ==========================================
     // زر الطباعة
-    // استدعاء الطباعة مباشرة من ضغطة المستخدم
-    // دون setTimeout أو Promise
     // ==========================================
 
-    const printButton = document.getElementById(
-      'print-report-btn'
-    );
-
-    const printStatus = document.getElementById(
-      'print-status'
-    );
+    const printButton = document.getElementById('print-report-btn');
+    const printStatus = document.getElementById('print-status');
 
     if (printButton) {
       printButton.onclick = function () {
         if (typeof window.print !== 'function') {
           if (printStatus) {
-            printStatus.textContent =
-              'الطباعة غير مدعومة في المتصفح الحالي.';
-
+            printStatus.textContent = 'الطباعة غير مدعومة في المتصفح الحالي.';
             printStatus.style.display = 'block';
           }
-
           return false;
         }
 
@@ -606,17 +455,12 @@ document.addEventListener('DOMContentLoaded', async () => {
 
         window.focus();
         window.print();
-
         return false;
       };
     }
 
   } catch (error) {
     console.error('Reports Print Error:', error);
-
-    showError(
-      error?.message ||
-      'حدث خطأ أثناء تحضير التقرير للطباعة.'
-    );
+    showError(error?.message || 'حدث خطأ أثناء تحضير التقرير للطباعة.');
   }
 });
