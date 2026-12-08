@@ -1055,6 +1055,7 @@ const translations = {
 
     trash_restore_notif_title: 'تمت الاستعادة',
     trash_restore_notif_message: 'تمت استعادة {name} بنجاح.',
+    reports_qty_unit: 'الكمية والوحدة',
 
   },
 
@@ -2133,7 +2134,9 @@ const translations = {
     reports_no_data: 'Aucune donnée pour cette période',
     reports_showing: 'Affichage',
     reports_of: 'sur',
-    reports_operations: 'opérations'
+    reports_operations: 'opérations',
+    reports_qty_unit: 'Quantité et Unité',
+    
   },
 
   en: {
@@ -3213,8 +3216,10 @@ const translations = {
     reports_no_data: 'No data for this period',
     reports_showing: 'Showing',
     reports_of: 'of',
-    reports_operations: 'operations'
-      },
+    reports_operations: 'operations',
+
+    reports_qty_unit: 'Quantity & Unit',
+   },
 
   
 };

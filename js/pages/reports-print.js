@@ -1,323 +1,105 @@
 // ============================================
 // صفحة طباعة التقارير (Reports Print)
-// MyStock - Product Additions Report
-//
-// ✅ جلب جميع عمليات الإضافة على دفعات
-// ✅ عدم التقيد بالحد الافتراضي لنتائج Supabase
-// ✅ حساب إجمالي الكمية والقيمة لجميع العمليات
-// ✅ جدول متواصل عبر صفحات A4
-// ✅ تكرار عناوين الأعمدة في الصفحات التالية
-// ✅ التوقيع والختم في نهاية التقرير
-// ✅ زر طباعة يدوي
-// ✅ ترجمة شاملة لجميع أنواع الوحدات (كلم، لتر، مل، إلخ)
+// ✅ دمج الكمية والوحدة في عمود واحد
 // ============================================
 
 document.addEventListener('DOMContentLoaded', async () => {
   const container = document.getElementById('print-content');
-
-  if (!container) {
-    console.error('Print container not found.');
-    return;
-  }
-
-  // ==========================================
-  // أدوات مساعدة
-  // ==========================================
+  if (!container) return;
 
   const tr = (key, fallback) => {
     try {
       if (window.t) {
         const value = window.t(key);
-        if (value && value !== key) {
-          return value;
-        }
+        if (value && value !== key) return value;
       }
-    } catch (error) {
-      console.warn('Translation error:', key, error);
-    }
+    } catch (error) { console.warn('Translation error:', key, error); }
     return fallback;
   };
 
-  // ✅ قاموس شامل لترجمة الوحدات
   const translateUnit = (unit) => {
-    if (!unit) return '-';
-    
+    if (!unit) return '';
     const lang = window.getCurrentLang ? window.getCurrentLang() : 'ar';
     if (lang === 'ar') return unit;
     
-    // تنظيف النص من المسافات الزائدة
     const cleanUnit = String(unit).trim();
-
     const translations = {
-      // قطعة
-      'قطعة': { en: 'Piece', fr: 'Pièce' },
-      'قطع': { en: 'Pieces', fr: 'Pièces' },
-      
-      // كرتونة
-      'كرتونة': { en: 'Carton', fr: 'Carton' },
-      'كرتون': { en: 'Cartons', fr: 'Cartons' },
-      
-      // كيلوغرام (كغ / كلم / كيلو)
-      'كيلوغرام': { en: 'Kilogram', fr: 'Kilogramme' },
-      'كغ': { en: 'Kg', fr: 'Kg' },
-      'كلم': { en: 'Kg', fr: 'Kg' },
-      'كيلو': { en: 'Kilo', fr: 'Kilo' },
-      
-      // غرام
-      'غرام': { en: 'Gram', fr: 'Gramme' },
-      'غ': { en: 'g', fr: 'g' },
-      
-      // لتر
-      'لتر': { en: 'Liter', fr: 'Litre' },
-      'ل': { en: 'L', fr: 'L' },
-      
-      // مليلتر
-      'مل': { en: 'ml', fr: 'ml' },
-      'مليلتر': { en: 'Milliliter', fr: 'Millilitre' },
-      
-      // متر
-      'متر': { en: 'Meter', fr: 'Mètre' },
-      'م': { en: 'm', fr: 'm' },
-      
-      // علبة
-      'علبة': { en: 'Box', fr: 'Boîte' },
-      'علب': { en: 'Boxes', fr: 'Boîtes' },
-      
-      // كيس
-      'كيس': { en: 'Bag', fr: 'Sac' },
-      'أكياس': { en: 'Bags', fr: 'Sacs' },
-      
-      // طن
-      'طن': { en: 'Ton', fr: 'Tonne' },
-      
-      // حزمة
-      'حزمة': { en: 'Pack', fr: 'Paquet' }
+      'قطعة': { en: 'Piece', fr: 'Pièce' }, 'قطع': { en: 'Pieces', fr: 'Pièces' },
+      'كرتونة': { en: 'Carton', fr: 'Carton' }, 'كرتون': { en: 'Cartons', fr: 'Cartons' },
+      'كيلوغرام': { en: 'Kilogram', fr: 'Kilogramme' }, 'كغ': { en: 'Kg', fr: 'Kg' }, 'كلم': { en: 'Kg', fr: 'Kg' }, 'كيلو': { en: 'Kilo', fr: 'Kilo' },
+      'غرام': { en: 'Gram', fr: 'Gramme' }, 'غ': { en: 'g', fr: 'g' },
+      'لتر': { en: 'Liter', fr: 'Litre' }, 'ل': { en: 'L', fr: 'L' },
+      'مل': { en: 'ml', fr: 'ml' }, 'مليلتر': { en: 'Milliliter', fr: 'Millilitre' },
+      'متر': { en: 'Meter', fr: 'Mètre' }, 'م': { en: 'm', fr: 'm' },
+      'علبة': { en: 'Box', fr: 'Boîte' }, 'علب': { en: 'Boxes', fr: 'Boîtes' },
+      'كيس': { en: 'Bag', fr: 'Sac' }, 'أكياس': { en: 'Bags', fr: 'Sacs' },
+      'طن': { en: 'Ton', fr: 'Tonne' }, 'حزمة': { en: 'Pack', fr: 'Paquet' }
     };
-    
-    // إذا كانت الوحدة موجودة في القاموس، ترجمها. وإلا اطبعها كما هي.
-    return translations[cleanUnit] && translations[cleanUnit][lang] 
-      ? translations[cleanUnit][lang] 
-      : cleanUnit;
+    return translations[cleanUnit] && translations[cleanUnit][lang] ? translations[cleanUnit][lang] : cleanUnit;
   };
 
-  const escapeHTML = (value) => {
-    return String(value ?? '')
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;')
-      .replace(/'/g, '&#039;');
-  };
-
-  const nextFrame = () => {
-    return new Promise(resolve => {
-      requestAnimationFrame(() => resolve());
-    });
-  };
-
-  const getRelation = (value) => {
-    if (Array.isArray(value)) {
-      return value[0] || null;
-    }
-    return value || null;
-  };
-
-  const formatNumber = (value) => {
-    const number = Number(value || 0);
-    return new Intl.NumberFormat('fr-FR', {
-      maximumFractionDigits: 2
-    }).format(number);
-  };
-
-  const formatQuantity = (value) => {
-    const number = Number(value || 0);
-    return new Intl.NumberFormat('fr-FR', {
-      maximumFractionDigits: 3
-    }).format(number);
-  };
-
-  const formatDate = (value) => {
-    if (!value) return '-';
-    const date = new Date(value);
-    if (Number.isNaN(date.getTime())) return '-';
-    return date.toLocaleDateString(
-      document.documentElement.lang || 'ar',
-      { year: 'numeric', month: '2-digit', day: '2-digit' }
-    );
-  };
-
-  const formatTime = (value) => {
-    if (!value) return '-';
-    const date = new Date(value);
-    if (Number.isNaN(date.getTime())) return '-';
-    return date.toLocaleTimeString(
-      document.documentElement.lang || 'ar',
-      { hour: '2-digit', minute: '2-digit' }
-    );
-  };
-
-  const showError = (message) => {
-    container.innerHTML = `
-      <div style="padding: 30px; text-align: center; color: #b91c1c; font-size: 15px;">
-        ${escapeHTML(message)}
-      </div>
-    `;
-  };
-
-  // ==========================================
-  // قراءة الفترة من الرابط
-  // ==========================================
+  const escapeHTML = (value) => String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#039;');
+  const nextFrame = () => new Promise(resolve => requestAnimationFrame(() => resolve()));
+  const getRelation = (value) => Array.isArray(value) ? (value[0] || null) : (value || null);
+  const formatNumber = (value) => new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 2 }).format(Number(value || 0));
+  const formatQuantity = (value) => new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 3 }).format(Number(value || 0));
+  const formatDate = (value) => { if (!value) return '-'; const d = new Date(value); return isNaN(d.getTime()) ? '-' : d.toLocaleDateString(document.documentElement.lang || 'ar', { year: 'numeric', month: '2-digit', day: '2-digit' }); };
+  const formatTime = (value) => { if (!value) return '-'; const d = new Date(value); return isNaN(d.getTime()) ? '-' : d.toLocaleTimeString(document.documentElement.lang || 'ar', { hour: '2-digit', minute: '2-digit' }); };
 
   try {
     const params = new URLSearchParams(window.location.search);
-    const startParam = params.get('start');
-    const endParam = params.get('end');
-    const period = params.get('period') || 'today';
-
-    if (!startParam || !endParam) {
-      throw new Error('لم يتم تحديد فترة التقرير.');
-    }
-
-    const start = new Date(startParam);
-    const end = new Date(endParam);
-
-    if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || start > end) {
-      throw new Error('فترة التقرير غير صحيحة.');
-    }
-
-    // ==========================================
-    // التحقق من المستخدم
-    // ==========================================
+    const startParam = params.get('start'), endParam = params.get('end'), period = params.get('period') || 'today';
+    if (!startParam || !endParam) throw new Error('لم يتم تحديد فترة التقرير.');
+    const start = new Date(startParam), end = new Date(endParam);
+    if (isNaN(start.getTime()) || isNaN(end.getTime()) || start > end) throw new Error('فترة التقرير غير صحيحة.');
 
     const user = await requireAuth();
     if (!user) return;
+    if (window.applyLanguage) await window.applyLanguage();
 
-    if (window.applyLanguage) {
-      await window.applyLanguage();
-    }
-
-    // ==========================================
-    // جلب بيانات المؤسسة
-    // ==========================================
-
-    const { data: profile, error: profileError } = await db
-      .from('profiles')
-      .select('organization_id, organizations(name)')
-      .eq('id', user.id)
-      .single();
-
+    const { data: profile, error: profileError } = await db.from('profiles').select('organization_id, organizations(name)').eq('id', user.id).single();
     if (profileError) throw profileError;
+    if (!profile || !profile.organization_id) throw new Error('تعذر تحديد المؤسسة.');
 
-    if (!profile || !profile.organization_id) {
-      throw new Error('تعذر تحديد المؤسسة الخاصة بالمستخدم.');
-    }
-
-    const organization = getRelation(profile.organizations);
-    const orgName = organization?.name || 'MyStock';
-
-    // ==========================================
-    // جلب جميع عمليات الإضافة
-    // على دفعات لتجاوز حد النتائج
-    // ==========================================
+    const orgName = getRelation(profile.organizations)?.name || 'MyStock';
 
     const items = [];
-    const batchSize = 500;
-    let from = 0;
-    let hasMore = true;
-
+    let from = 0, hasMore = true;
     while (hasMore) {
-      const to = from + batchSize - 1;
-
-      const { data: batch, error } = await db
-        .from('stock_movements')
-        .select(`
-          id,
-          quantity,
-          created_at,
-          performed_by,
-          products (
-            name,
-            price,
-            unit,
-            suppliers (name)
-          ),
-          profiles (full_name)
-        `)
-        .eq('organization_id', profile.organization_id)
-        .eq('type', 'in')
-        .is('deleted_at', null)
-        .gte('created_at', start.toISOString())
-        .lte('created_at', end.toISOString())
-        .order('created_at', { ascending: false })
-        .range(from, to);
-
+      const to = from + 499;
+      const { data: batch, error } = await db.from('stock_movements')
+        .select(`id, quantity, created_at, performed_by, products (name, price, unit, suppliers (name)), profiles (full_name)`)
+        .eq('organization_id', profile.organization_id).eq('type', 'in').is('deleted_at', null)
+        .gte('created_at', start.toISOString()).lte('created_at', end.toISOString())
+        .order('created_at', { ascending: false }).range(from, to);
       if (error) throw error;
-
       const currentBatch = batch || [];
       items.push(...currentBatch);
-
-      if (currentBatch.length < batchSize) {
-        hasMore = false;
-      } else {
-        from += batchSize;
-      }
-
+      if (currentBatch.length < 500) hasMore = false; else from += 500;
       await nextFrame();
     }
 
-    // ==========================================
-    // حساب الإجماليات
-    // ==========================================
-
-    let totalQty = 0;
-    let totalVal = 0;
-
+    let totalQty = 0, totalVal = 0;
     items.forEach(item => {
       const product = getRelation(item.products);
       const quantity = Number(item.quantity || 0);
       const price = Number(product?.price || 0);
-
       totalQty += quantity;
       totalVal += quantity * price;
     });
 
-    // ==========================================
-    // معلومات الفترة
-    // ==========================================
-
-    const periodMap = {
-      today: tr('reports_today', 'اليوم'),
-      week: tr('reports_week', 'هذا الأسبوع'),
-      month: tr('reports_month', 'هذا الشهر'),
-      year: tr('reports_year', 'هذه السنة'),
-      custom: tr('reports_custom', 'فترة مخصصة')
-    };
-
+    const periodMap = { today: tr('reports_today', 'اليوم'), week: tr('reports_week', 'هذا الأسبوع'), month: tr('reports_month', 'هذا الشهر'), year: tr('reports_year', 'هذه السنة'), custom: tr('reports_custom', 'فترة مخصصة') };
     const periodText = periodMap[period] || periodMap.custom;
     const printDate = new Date();
-
-    // ==========================================
-    // تجهيز التقرير
-    // ==========================================
 
     container.innerHTML = `
       <div class="print-header">
         <h1>${escapeHTML(orgName)}</h1>
         <h2>${escapeHTML(tr('reports_title', 'تقرير إضافة المنتجات'))}</h2>
-
         <div class="print-meta">
-          <span>
-            <strong>${escapeHTML(tr('reports_period_type', 'نوع الفترة'))}:</strong>
-            ${escapeHTML(periodText)}
-          </span>
-          <span>
-            <strong>${escapeHTML(tr('reports_date_range', 'الفترة'))}:</strong>
-            ${escapeHTML(formatDate(start))} - ${escapeHTML(formatDate(end))}
-          </span>
-          <span>
-            <strong>${escapeHTML(tr('reports_print_date', 'تاريخ الطباعة'))}:</strong>
-            ${escapeHTML(formatDate(printDate))} ${escapeHTML(formatTime(printDate))}
-          </span>
+          <span><strong>${escapeHTML(tr('reports_period_type', 'نوع الفترة'))}:</strong> ${escapeHTML(periodText)}</span>
+          <span><strong>${escapeHTML(tr('reports_date_range', 'الفترة'))}:</strong> ${escapeHTML(formatDate(start))} - ${escapeHTML(formatDate(end))}</span>
+          <span><strong>${escapeHTML(tr('reports_print_date', 'تاريخ الطباعة'))}:</strong> ${escapeHTML(formatDate(printDate))} ${escapeHTML(formatTime(printDate))}</span>
         </div>
       </div>
 
@@ -344,8 +126,8 @@ document.addEventListener('DOMContentLoaded', async () => {
             <th>${escapeHTML(tr('reports_user', 'المستخدم'))}</th>
             <th>${escapeHTML(tr('reports_supplier', 'المورد'))}</th>
             <th>${escapeHTML(tr('reports_product', 'المنتج'))}</th>
-            <th>${escapeHTML(tr('reports_qty', 'الكمية'))}</th>
-            <th>${escapeHTML(tr('reports_unit', 'الوحدة'))}</th>
+            <!-- ✅ دمج الكمية والوحدة في العنوان -->
+            <th>${escapeHTML(tr('reports_qty_unit', 'الكمية والوحدة'))}</th>
             <th>${escapeHTML(tr('reports_unit_price', 'سعر الشراء'))}</th>
             <th>${escapeHTML(tr('reports_total_value', 'القيمة الإجمالية'))}</th>
           </tr>
@@ -353,9 +135,9 @@ document.addEventListener('DOMContentLoaded', async () => {
         <tbody id="report-rows"></tbody>
         <tfoot>
           <tr>
+            <!-- ✅ تعديل colspan بسبب حذف عمود -->
             <td colspan="5">${escapeHTML(tr('reports_grand_total', 'الإجمالي'))}</td>
             <td>${formatQuantity(totalQty)}</td>
-            <td>-</td>
             <td>-</td>
             <td>${formatNumber(totalVal)} <span class="currency-symbol">DH</span></td>
           </tr>
@@ -364,47 +146,31 @@ document.addEventListener('DOMContentLoaded', async () => {
 
       <table class="sig-table">
         <tr>
-          <td>
-            <p>${escapeHTML(tr('reports_manager_sig', 'توقيع المسؤول'))}</p>
-            <div class="sig-line"></div>
-          </td>
-          <td>
-            <p>${escapeHTML(tr('reports_org_stamp', 'ختم المؤسسة'))}</p>
-            <div class="stamp-circle"></div>
-          </td>
+          <td><p>${escapeHTML(tr('reports_manager_sig', 'توقيع المسؤول'))}</p><div class="sig-line"></div></td>
+          <td><p>${escapeHTML(tr('reports_org_stamp', 'ختم المؤسسة'))}</p><div class="stamp-circle"></div></td>
         </tr>
       </table>
 
       <div class="no-print" style="text-align: center; margin: 25px 0;">
         <button type="button" id="print-report-btn" style="background: #111827; color: #fff; border: none; border-radius: 7px; padding: 12px 30px; font-size: 15px; font-weight: bold; cursor: pointer;">
-          <i class="fa-solid fa-print"></i>
-          ${escapeHTML(tr('reports_print', 'طباعة التقرير'))}
+          <i class="fa-solid fa-print"></i> ${escapeHTML(tr('reports_print', 'طباعة التقرير'))}
         </button>
         <p id="print-status" style="display: none; margin-top: 10px; color: #b91c1c; font-size: 13px;"></p>
       </div>
     `;
 
-    // ==========================================
-    // إدراج العمليات على دفعات في الجدول
-    // ==========================================
-
     const tbody = document.getElementById('report-rows');
     const renderBatchSize = 100;
-
     for (let index = 0; index < items.length; index += renderBatchSize) {
       const currentItems = items.slice(index, index + renderBatchSize);
-
       const rowsHTML = currentItems.map(item => {
         const product = getRelation(item.products);
         const supplier = getRelation(product?.suppliers);
         const movementProfile = getRelation(item.profiles);
-
         const quantity = Number(item.quantity || 0);
         const price = Number(product?.price || 0);
         const total = quantity * price;
         const date = item.created_at;
-
-        // ✅ استخدام دالة ترجمة الوحدات
         const unitDisplay = translateUnit(product?.unit);
 
         return `
@@ -414,53 +180,27 @@ document.addEventListener('DOMContentLoaded', async () => {
             <td>${escapeHTML(movementProfile?.full_name || '-')}</td>
             <td>${escapeHTML(supplier?.name || '-')}</td>
             <td>${escapeHTML(product?.name || '-')}</td>
-            <td>${formatQuantity(quantity)}</td>
-            <td>${escapeHTML(unitDisplay)}</td>
+            <!-- ✅ دمج الكمية والوحدة في خلية واحدة -->
+            <td>${formatQuantity(quantity)} ${escapeHTML(unitDisplay)}</td>
             <td>${formatNumber(price)}</td>
             <td>${formatNumber(total)}</td>
           </tr>
         `;
       }).join('');
-
       tbody.insertAdjacentHTML('beforeend', rowsHTML);
       await nextFrame();
     }
 
-    // ==========================================
-    // عنوان الصفحة
-    // ==========================================
-
     document.title = `${orgName} - ${tr('reports_title', 'تقرير إضافة المنتجات')}`;
-
-    // ==========================================
-    // زر الطباعة
-    // ==========================================
-
     const printButton = document.getElementById('print-report-btn');
-    const printStatus = document.getElementById('print-status');
-
     if (printButton) {
       printButton.onclick = function () {
-        if (typeof window.print !== 'function') {
-          if (printStatus) {
-            printStatus.textContent = 'الطباعة غير مدعومة في المتصفح الحالي.';
-            printStatus.style.display = 'block';
-          }
-          return false;
-        }
-
-        if (printStatus) {
-          printStatus.style.display = 'none';
-        }
-
-        window.focus();
-        window.print();
-        return false;
+        if (typeof window.print !== 'function') return false;
+        window.focus(); window.print(); return false;
       };
     }
-
   } catch (error) {
     console.error('Reports Print Error:', error);
-    showError(error?.message || 'حدث خطأ أثناء تحضير التقرير للطباعة.');
+    container.innerHTML = `<div style="padding: 30px; text-align: center; color: #b91c1c; font-size: 15px;">${escapeHTML(error.message)}</div>`;
   }
 });

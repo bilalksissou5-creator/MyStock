@@ -1,6 +1,6 @@
 // ============================================
 // صفحة التقارير (Reports)
-// ✅ فتح صفحة الطباعة المستقلة
+// ✅ دمج الكمية والوحدة في عمود واحد
 // ============================================
 document.addEventListener('DOMContentLoaded', async () => {
   const user = await requireAuth();
@@ -22,7 +22,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   const orgId = profile.organization_id;
 
-  let currentPeriod = 'today';
+  let currentPeriod = 'month';
   let currentPage = 1;
   const PAGE_SIZE = 20;
   let totalItems = 0;
@@ -45,9 +45,9 @@ document.addEventListener('DOMContentLoaded', async () => {
         </h3>
 
         <div class="period-tabs">
-          <button class="period-tab active" data-period="today">${tr('reports_today', 'Today')}</button>
+          <button class="period-tab" data-period="today">${tr('reports_today', 'Today')}</button>
           <button class="period-tab" data-period="week">${tr('reports_week', 'Week')}</button>
-          <button class="period-tab" data-period="month">${tr('reports_month', 'Month')}</button>
+          <button class="period-tab active" data-period="month">${tr('reports_month', 'Month')}</button>
           <button class="period-tab" data-period="year">${tr('reports_year', 'Year')}</button>
           <button class="period-tab" data-period="custom"><i class="fas fa-calendar-alt" style="margin-inline-end:4px;"></i>${tr('reports_custom', 'Custom')}</button>
         </div>
@@ -77,8 +77,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       <div class="table-card">
         <div class="table-header">
           <h3 class="table-title">${tr('reports_details_table', 'Details Table')}</h3>
-          <!-- زر الطباعة -->
-          <button class="btn-primary" id="print-btn" style="display: flex; align-items: center; gap: 8px;">
+          <button class="btn-primary" id="print-btn" style="display:flex;align-items:center;gap:8px;">
             <i class="fas fa-print"></i> ${tr('reports_print', 'Print')}
           </button>
         </div>
@@ -92,6 +91,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 <th>${tr('reports_user', 'المستخدم')}</th>
                 <th>${tr('reports_supplier', 'المورد')}</th>
                 <th>${tr('reports_product', 'المنتج')}</th>
+                <!-- ✅ دمج الكمية والوحدة في العنوان -->
                 <th>${tr('reports_qty_unit', 'الكمية والوحدة')}</th>
                 <th>${tr('reports_unit_price', 'سعر الشراء')}</th>
                 <th>${tr('reports_total_value', 'إجمالي القيمة')}</th>
@@ -168,6 +168,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         <td class="user-cell">${userName}</td>
         <td class="supplier-cell">${supplierName}</td>
         <td class="product-cell">${productName}</td>
+        <!-- ✅ دمج الكمية والوحدة في خلية واحدة -->
         <td class="qty-unit-cell">${qty} ${unit}</td>
         <td class="price-cell" dir="ltr">${price.toFixed(2)} <span class="currency-symbol">DH</span></td>
         <td class="total-cell" dir="ltr">${total.toFixed(2)} <span class="currency-symbol">DH</span></td>
@@ -331,17 +332,10 @@ document.addEventListener('DOMContentLoaded', async () => {
     });
   }
 
-  // ✅ دالة الطباعة: تفتح صفحة الطباعة المستقلة
   function printReport() {
-    if (!currentStartDate || !currentEndDate) {
-      alert(tr('reports_no_data', 'No data to print'));
-      return;
-    }
-
+    if (!currentStartDate || !currentEndDate) { alert(tr('reports_no_data', 'No data to print')); return; }
     const startIso = currentStartDate.toISOString();
     const endIso = currentEndDate.toISOString();
-    
-    // فتح الصفحة الجديدة في نافذة منفصلة
     const url = `/reports-print.html?start=${encodeURIComponent(startIso)}&end=${encodeURIComponent(endIso)}&period=${encodeURIComponent(currentPeriod)}`;
     window.open(url, '_blank');
   }
