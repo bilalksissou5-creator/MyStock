@@ -1,6 +1,7 @@
 // ============================================
 // صفحة طباعة التقارير (Reports Print)
-// ✅ دمج الكمية والوحدة في عمود واحد
+// MyStock - Product Additions Report
+// ✅ إظهار العملة بجانب السعر والمجموع في الجدول
 // ============================================
 
 document.addEventListener('DOMContentLoaded', async () => {
@@ -21,7 +22,6 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (!unit) return '';
     const lang = window.getCurrentLang ? window.getCurrentLang() : 'ar';
     if (lang === 'ar') return unit;
-    
     const cleanUnit = String(unit).trim();
     const translations = {
       'قطعة': { en: 'Piece', fr: 'Pièce' }, 'قطع': { en: 'Pieces', fr: 'Pièces' },
@@ -126,7 +126,6 @@ document.addEventListener('DOMContentLoaded', async () => {
             <th>${escapeHTML(tr('reports_user', 'المستخدم'))}</th>
             <th>${escapeHTML(tr('reports_supplier', 'المورد'))}</th>
             <th>${escapeHTML(tr('reports_product', 'المنتج'))}</th>
-            <!-- ✅ دمج الكمية والوحدة في العنوان -->
             <th>${escapeHTML(tr('reports_qty_unit', 'الكمية والوحدة'))}</th>
             <th>${escapeHTML(tr('reports_unit_price', 'سعر الشراء'))}</th>
             <th>${escapeHTML(tr('reports_total_value', 'القيمة الإجمالية'))}</th>
@@ -135,7 +134,6 @@ document.addEventListener('DOMContentLoaded', async () => {
         <tbody id="report-rows"></tbody>
         <tfoot>
           <tr>
-            <!-- ✅ تعديل colspan بسبب حذف عمود -->
             <td colspan="5">${escapeHTML(tr('reports_grand_total', 'الإجمالي'))}</td>
             <td>${formatQuantity(totalQty)}</td>
             <td>-</td>
@@ -180,10 +178,10 @@ document.addEventListener('DOMContentLoaded', async () => {
             <td>${escapeHTML(movementProfile?.full_name || '-')}</td>
             <td>${escapeHTML(supplier?.name || '-')}</td>
             <td>${escapeHTML(product?.name || '-')}</td>
-            <!-- ✅ دمج الكمية والوحدة في خلية واحدة -->
             <td>${formatQuantity(quantity)} ${escapeHTML(unitDisplay)}</td>
-            <td>${formatNumber(price)}</td>
-            <td>${formatNumber(total)}</td>
+            <!-- ✅ التعديل هنا: إضافة العملة بجانب السعر والإجمالي -->
+            <td>${formatNumber(price)} <span class="currency-symbol">DH</span></td>
+            <td>${formatNumber(total)} <span class="currency-symbol">DH</span></td>
           </tr>
         `;
       }).join('');
