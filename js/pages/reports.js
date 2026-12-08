@@ -1,6 +1,7 @@
 // ============================================
 // صفحة التقارير (Reports)
-// ✅ دمج الكمية والوحدة في عمود واحد
+// ✅ دمج الكمية والوحدة
+// ✅ ترجمة ديناميكية للوحدات (قطعة، لتر، كلم...)
 // ============================================
 document.addEventListener('DOMContentLoaded', async () => {
   const user = await requireAuth();
@@ -11,6 +12,28 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   const tr = (key, fallback) => (window.t ? (window.t(key) || fallback) : (fallback || key));
   document.title = tr('reports_title', 'Reports');
+
+  // ✅ دالة ترجمة الوحدات (نفس القاموس المستخدم في الطباعة)
+  const translateUnit = (unit) => {
+    if (!unit) return '—';
+    const lang = window.getCurrentLang ? window.getCurrentLang() : 'ar';
+    if (lang === 'ar') return unit;
+    
+    const cleanUnit = String(unit).trim();
+    const translations = {
+      'قطعة': { en: 'Piece', fr: 'Pièce' }, 'قطع': { en: 'Pieces', fr: 'Pièces' },
+      'كرتونة': { en: 'Carton', fr: 'Carton' }, 'كرتون': { en: 'Cartons', fr: 'Cartons' },
+      'كيلوغرام': { en: 'Kilogram', fr: 'Kilogramme' }, 'كغ': { en: 'Kg', fr: 'Kg' }, 'كلم': { en: 'Kg', fr: 'Kg' }, 'كيلو': { en: 'Kilo', fr: 'Kilo' },
+      'غرام': { en: 'Gram', fr: 'Gramme' }, 'غ': { en: 'g', fr: 'g' },
+      'لتر': { en: 'Liter', fr: 'Litre' }, 'ل': { en: 'L', fr: 'L' },
+      'مل': { en: 'ml', fr: 'ml' }, 'مليلتر': { en: 'Milliliter', fr: 'Millilitre' },
+      'متر': { en: 'Meter', fr: 'Mètre' }, 'م': { en: 'm', fr: 'm' },
+      'علبة': { en: 'Box', fr: 'Boîte' }, 'علب': { en: 'Boxes', fr: 'Boîtes' },
+      'كيس': { en: 'Bag', fr: 'Sac' }, 'أكياس': { en: 'Bags', fr: 'Sacs' },
+      'طن': { en: 'Ton', fr: 'Tonne' }, 'حزمة': { en: 'Pack', fr: 'Paquet' }
+    };
+    return translations[cleanUnit] && translations[cleanUnit][lang] ? translations[cleanUnit][lang] : cleanUnit;
+  };
 
   const main = document.getElementById('main-content');
   const { data: profile } = await db.from('profiles').select('organization_id').eq('id', user.id).single();
@@ -91,7 +114,6 @@ document.addEventListener('DOMContentLoaded', async () => {
                 <th>${tr('reports_user', 'المستخدم')}</th>
                 <th>${tr('reports_supplier', 'المورد')}</th>
                 <th>${tr('reports_product', 'المنتج')}</th>
-                <!-- ✅ دمج الكمية والوحدة في العنوان -->
                 <th>${tr('reports_qty_unit', 'الكمية والوحدة')}</th>
                 <th>${tr('reports_unit_price', 'سعر الشراء')}</th>
                 <th>${tr('reports_total_value', 'إجمالي القيمة')}</th>
@@ -153,7 +175,10 @@ document.addEventListener('DOMContentLoaded', async () => {
     const supplierName = p.suppliers?.name || '—';
     const productName = p.name || '—';
     const qty = Number(m.quantity || 0);
-    const unit = p.unit || '—';
+    
+    // ✅ استخدام دالة الترجمة للوحدات
+    const unit = translateUnit(p.unit); 
+    
     const price = Number(p.price || 0);
     const total = qty * price;
     const userName = m.profiles?.full_name || '—';
@@ -168,7 +193,6 @@ document.addEventListener('DOMContentLoaded', async () => {
         <td class="user-cell">${userName}</td>
         <td class="supplier-cell">${supplierName}</td>
         <td class="product-cell">${productName}</td>
-        <!-- ✅ دمج الكمية والوحدة في خلية واحدة -->
         <td class="qty-unit-cell">${qty} ${unit}</td>
         <td class="price-cell" dir="ltr">${price.toFixed(2)} <span class="currency-symbol">DH</span></td>
         <td class="total-cell" dir="ltr">${total.toFixed(2)} <span class="currency-symbol">DH</span></td>
