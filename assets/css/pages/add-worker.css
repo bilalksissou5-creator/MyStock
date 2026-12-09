@@ -3,13 +3,17 @@
    ============================================ */
 
 .add-worker-page {
-  max-width: 600px;
+  width: 100% !important; /* يضمن أخذ العرض الكامل */
+  max-width: 600px;       /* العرض الأقصى على الكمبيوتر */
   margin: 0 auto;
+  box-sizing: border-box;
+  padding: 0 8px;         /* مسافة أمان بسيطة */
 }
 
 /* ══════ اختيار الطريقة ══════ */
 .method-section {
   margin-top: 20px;
+  width: 100%;
 }
 
 .method-title {
@@ -24,6 +28,7 @@
   display: flex;
   flex-direction: column;
   gap: 12px;
+  width: 100% !important; /* يضمن أن الحاوية تأخذ العرض الكامل */
 }
 
 .method-card {
@@ -36,11 +41,16 @@
   gap: 16px;
   cursor: pointer;
   transition: border-color 0.15s, box-shadow 0.15s, transform 0.15s;
-  text-align: right;
+  
+  /* ✅ التعديل هنا: استخدام start بدلاً من right لدعم اللغات */
+  text-align: start; 
   font-family: inherit;
   font-size: inherit;
   color: inherit;
   -webkit-tap-highlight-color: transparent;
+  
+  width: 100% !important; /* إجبار البطاقة على أخذ العرض الكامل */
+  box-sizing: border-box;
 }
 
 .method-card:hover,
@@ -77,6 +87,7 @@
   flex-direction: column;
   gap: 4px;
   min-width: 0;
+  align-items: flex-start; /* محاذاة المحتوى لبداية الاتجاه */
 }
 
 .method-info strong {
@@ -97,6 +108,8 @@
   padding: 20px;
   margin-top: 20px;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06);
+  width: 100% !important;
+  box-sizing: border-box;
 }
 
 .back-btn {
@@ -158,6 +171,8 @@
   border: 2px dashed #e5e5e5;
   padding: 20px;
   margin-bottom: 16px;
+  width: 100% !important;
+  box-sizing: border-box;
 }
 
 .qr-container canvas {
@@ -216,6 +231,7 @@
 /* ══════ زر إضافة عامل آخر ══════ */
 .add-another-section {
   margin-top: 16px;
+  width: 100%;
 }
 
 /* ══════ التنبيهات ══════ */
@@ -231,8 +247,9 @@
 
 /* ══════ الهاتف ══════ */
 @media (max-width: 768px) {
+  /* ✅ إزالة الحشوات الكبيرة لضمان امتداد البطاقات */
   .add-worker-page {
-    padding: 0 4px;
+    padding: 0; 
   }
 
   .method-card {
