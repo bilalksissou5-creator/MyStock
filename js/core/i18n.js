@@ -1057,6 +1057,18 @@ const translations = {
     trash_restore_notif_message: 'تمت استعادة {name} بنجاح.',
     reports_qty_unit: 'الكمية والوحدة',
 
+    // ترجمات تقرير الأرباح
+    reports_profit_title: 'تقرير الأرباح',
+    reports_profit_total: 'إجمالي الأرباح',
+    reports_time: 'الوقت',
+    reports_date_only: 'التاريخ',
+    reports_receipt_number: 'رقم الإيصال',
+    reports_product: 'المنتج',
+    reports_qty: 'الكمية',
+    reports_sell_price: 'سعر البيع',
+    reports_cost_price: 'سعر التكلفة',
+    reports_profit_amount: 'الربح',
+
   },
 
   fr: {
@@ -2135,6 +2147,17 @@ const translations = {
     reports_of: 'sur',
     reports_operations: 'opérations',
     reports_qty_unit: 'Quantité et Unité',
+    // Traductions du rapport des bénéfices
+    reports_profit_title: 'Rapport des bénéfices',
+    reports_profit_total: 'Bénéfice total',
+    reports_time: 'Heure',
+    reports_date_only: 'Date',
+    reports_receipt_number: 'N° de reçu',
+    reports_product: 'Produit',
+    reports_qty: 'Quantité',
+    reports_sell_price: 'Prix de vente',
+    reports_cost_price: 'Coût d\'achat',
+    reports_profit_amount: 'Bénéfice',
     
   },
 
@@ -3217,6 +3240,18 @@ const translations = {
     reports_operations: 'operations',
 
     reports_qty_unit: 'Quantity & Unit',
+
+    // Profit Report translations
+    reports_profit_title: 'Profit Report',
+    reports_profit_total: 'Total Profit',
+    reports_time: 'Time',
+    reports_date_only: 'Date',
+    reports_receipt_number: 'Receipt Number',
+    reports_product: 'Product',
+    reports_qty: 'Quantity',
+    reports_sell_price: 'Selling Price',
+    reports_cost_price: 'Cost Price',
+    reports_profit_amount: 'Profit',
    },
 
   
