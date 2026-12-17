@@ -1,15 +1,18 @@
 // ============================================
-// صفحة إضافة منتجات
-// ✅ Skeleton Screen قبل تحميل البيانات
-// ✅ الحاويات الوهمية بلون مختلف عن العناصر الوهمية
-// ✅ الحفاظ على ترتيب الهاتف والشاشات الكبيرة
+// صفحة إضافة منتجات MyStock
+// ✅ Skeleton Screen
+// ✅ الحفاظ على تصميم الهاتف والشاشات الكبيرة
 // ✅ المسح يملأ الحقول فقط (الإضافة عبر زر "تم")
+// ✅ البحث المحلي أولاً
+// ✅ البحث في عدة قواعد بيانات عالمية مجانية
+// ✅ Open Food Facts API v3 + جميع أنواع المنتجات
+// ✅ ProductGuru
+// ✅ UPCitemdb
+// ✅ Datakick
+// ✅ دمج الاسم والصورة والعلامة التجارية والتصنيف
+// ✅ عدم توقف البحث عند تعطل أحد المصادر
 // ✅ إصلاح تفريغ حقل الفئة بعد الإضافة
-// ✅ ربط حركة المخزون بالفاتورة (invoice_id)
-// ✅ تحسين البحث عن المنتجات بالباركود
-// ✅ البحث في جميع أنواع Open Facts
-// ✅ استخراج الاسم والصورة من عدة حقول
-// ✅ استكمال البيانات الناقصة للمنتجات المحلية
+// ✅ ربط حركة المخزون بالفاتورة
 // ============================================
 
 document.addEventListener('DOMContentLoaded', async () => {
@@ -48,6 +51,506 @@ document.addEventListener('DOMContentLoaded', async () => {
     Math.abs(Number(a) - Number(b)) < 0.01;
 
   document.title = tr('prod_add_title_full', 'Add Products');
+
+  // ============================================
+  // إعدادات البحث الخارجي
+  // ============================================
+
+  const PRODUCT_LOOKUP_TIMEOUT = 9000;
+
+  // منع تكرار البحث عن نفس الباركود خلال فترة قصيرة
+  const productLookupCache = new Map();
+
+  // ============================================
+  // أدوات مساعدة للبحث الخارجي
+  // ============================================
+
+  function cleanText(value) {
+    if (value == null) return '';
+
+    if (typeof value === 'object') {
+      if (Array.isArray(value)) {
+        return value
+          .map(cleanText)
+          .filter(Boolean)
+          .join(', ');
+      }
+
+      return '';
+    }
+
+    return String(value)
+      .replace(/<[^>]*>/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  function firstText(...values) {
+    for (const value of values) {
+      const result = cleanText(value);
+      if (result) return result;
+    }
+    return '';
+  }
+
+  function validImageUrl(value) {
+    const url = cleanText(value);
+
+    if (!url) return '';
+
+    try {
+      const parsed = new URL(url);
+
+      if (
+        parsed.protocol !== 'https:' &&
+        parsed.protocol !== 'http:'
+      ) {
+        return '';
+      }
+
+      return url;
+    } catch (e) {
+      return '';
+    }
+  }
+
+  function extractImage(product) {
+    if (!product || typeof product !== 'object') return '';
+
+    const images = product.images || {};
+
+    const imageCandidates = [
+      product.image_url,
+      product.image,
+      product.imageUrl,
+      product.thumbnail,
+      product.photo,
+      product.picture,
+      product.front_image_url,
+      product.front_img_url,
+      product.front_image,
+      product.frontImage,
+      product.large_image,
+      product.small_image,
+      product.image_front_url,
+      product.image_front,
+      product.img,
+      product.images?.front,
+      product.images?.main,
+      product.images?.large,
+      product.images?.small,
+      product.images?.thumbnail,
+      product.images?.front?.url,
+      product.images?.front?.display?.url,
+      product.images?.front?.small?.url,
+      product.images?.front?.thumb?.url
+    ];
+
+    for (const candidate of imageCandidates) {
+      const valid = validImageUrl(candidate);
+      if (valid) return valid;
+    }
+
+    // صور Open Food Facts
+    const offImages = [
+      product.selected_images?.front?.display?.en,
+      product.selected_images?.front?.display?.fr,
+      product.selected_images?.front?.display?.ar,
+      product.selected_images?.front?.small?.en,
+      product.selected_images?.front?.small?.fr,
+      product.selected_images?.front?.small?.ar,
+      product.selected_images?.front?.thumb?.en,
+      product.selected_images?.front?.thumb?.fr,
+      product.selected_images?.front?.thumb?.ar
+    ];
+
+    for (const candidate of offImages) {
+      const valid = validImageUrl(candidate);
+      if (valid) return valid;
+    }
+
+    return '';
+  }
+
+  function extractCategory(product) {
+    if (!product || typeof product !== 'object') return '';
+
+    return firstText(
+      product.category_name,
+      product.category,
+      product.categoryName,
+      product.categories_tags?.[0],
+      product.categories_hierarchy?.[0],
+      product.categories?.split?.(',')?.[0],
+      product.main_category,
+      product.main_category_en,
+      product.product_type,
+      product.department
+    );
+  }
+
+  function extractBrand(product) {
+    if (!product || typeof product !== 'object') return '';
+
+    return firstText(
+      product.brand,
+      product.brand_name,
+      product.brandName,
+      product.brands,
+      product.manufacturer,
+      product.manufacturer_name,
+      product.maker
+    );
+  }
+
+  function normalizeProduct(raw, source) {
+    if (!raw || typeof raw !== 'object') return null;
+
+    const product = raw.product || raw.item || raw;
+
+    const name = firstText(
+      product.product_name_ar,
+      product.product_name,
+      product.product_name_en,
+      product.name,
+      product.title,
+      product.description,
+      product.product,
+      product.item_name,
+      product.product_title
+    );
+
+    const brand = extractBrand(product);
+    const category = extractCategory(product);
+    const image = extractImage(product);
+
+    const quantity = firstText(
+      product.quantity,
+      product.product_quantity,
+      product.package_size,
+      product.net_weight,
+      product.size
+    );
+
+    const barcode = firstText(
+      product.code,
+      product.barcode,
+      product.ean,
+      product.upc,
+      product.gtin
+    );
+
+    const ingredients = firstText(
+      product.ingredients_text,
+      product.ingredients,
+      product.composition
+    );
+
+    const description = firstText(
+      product.generic_name,
+      product.description,
+      product.product_description,
+      product.long_description
+    );
+
+    if (!name && !brand && !category && !image) {
+      return null;
+    }
+
+    return {
+      name,
+      brand,
+      category,
+      image,
+      quantity,
+      barcode,
+      ingredients,
+      description,
+      source
+    };
+  }
+
+  // ============================================
+  // طلب HTTP مع مهلة زمنية
+  // ============================================
+
+  async function fetchJson(url, options = {}) {
+    const controller = new AbortController();
+
+    const timeout = setTimeout(() => {
+      controller.abort();
+    }, PRODUCT_LOOKUP_TIMEOUT);
+
+    try {
+      const response = await fetch(url, {
+        method: 'GET',
+        mode: 'cors',
+        cache: 'no-store',
+        signal: controller.signal,
+        headers: {
+          Accept: 'application/json',
+          ...(options.headers || {})
+        }
+      });
+
+      if (!response.ok) {
+        throw new Error(
+          `HTTP ${response.status}`
+        );
+      }
+
+      return await response.json();
+
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
+  // ============================================
+  // المصدر 1: Open Food Facts
+  // يشمل Food / Beauty / Pet Food / Products
+  // ============================================
+
+  async function searchOpenFacts(barcode) {
+    const url =
+      'https://world.openfoodfacts.org/api/v3/product/' +
+      encodeURIComponent(barcode) +
+      '?product_type=all&fields=code,product_name,product_name_ar,product_name_en,brands,categories,categories_tags,categories_hierarchy,image_url,image_front_url,image_front_small_url,image_front_thumb_url,selected_images,quantity,generic_name,ingredients_text,product_type';
+
+    const json = await fetchJson(url);
+
+    if (!json || !json.product) return null;
+
+    if (
+      json.status === 0 &&
+      !json.product.product_name &&
+      !json.product.image_url
+    ) {
+      return null;
+    }
+
+    return normalizeProduct(
+      json.product,
+      'Open Facts'
+    );
+  }
+
+  // ============================================
+  // المصدر 2: ProductGuru
+  // ============================================
+
+  async function searchProductGuru(barcode) {
+    const url =
+      'https://myproduct.guru/lookup/' +
+      encodeURIComponent(barcode) +
+      '.json';
+
+    const json = await fetchJson(url);
+
+    if (!json) return null;
+
+    if (
+      json.found === false ||
+      json.success === false
+    ) {
+      return null;
+    }
+
+    return normalizeProduct(
+      json.product || json,
+      'ProductGuru'
+    );
+  }
+
+  // ============================================
+  // المصدر 3: UPCitemdb
+  // مجاني بدون مفتاح، بحدود يومية
+  // ============================================
+
+  async function searchUPCItemDB(barcode) {
+    const url =
+      'https://api.upcitemdb.com/prod/trial/lookup?upc=' +
+      encodeURIComponent(barcode);
+
+    const json = await fetchJson(url);
+
+    if (!json) return null;
+
+    const items = Array.isArray(json.items)
+      ? json.items
+      : [];
+
+    if (!items.length) return null;
+
+    return normalizeProduct(
+      items[0],
+      'UPCitemdb'
+    );
+  }
+
+  // ============================================
+  // المصدر 4: Datakick / GTIN Search
+  // ============================================
+
+  async function searchDatakick(barcode) {
+    const url =
+      'https://www.gtinsearch.org/api/items/' +
+      encodeURIComponent(barcode);
+
+    const json = await fetchJson(url);
+
+    if (!json) return null;
+
+    if (
+      json.error ||
+      json.status === 'not_found' ||
+      json.found === false
+    ) {
+      return null;
+    }
+
+    return normalizeProduct(
+      json.item || json.product || json,
+      'Datakick'
+    );
+  }
+
+  // ============================================
+  // دمج بيانات المصادر
+  // ============================================
+
+  function mergeExternalProducts(results) {
+    const validResults = results.filter(Boolean);
+
+    if (!validResults.length) return null;
+
+    const merged = {
+      name: '',
+      brand: '',
+      category: '',
+      image: '',
+      quantity: '',
+      barcode: '',
+      ingredients: '',
+      description: '',
+      sources: []
+    };
+
+    // نعطي الأولوية للمصدر الذي يحتوي على بيانات
+    for (const item of validResults) {
+      if (!item) continue;
+
+      if (!merged.name && item.name) {
+        merged.name = item.name;
+      }
+
+      if (!merged.brand && item.brand) {
+        merged.brand = item.brand;
+      }
+
+      if (!merged.category && item.category) {
+        merged.category = item.category;
+      }
+
+      if (!merged.image && item.image) {
+        merged.image = item.image;
+      }
+
+      if (!merged.quantity && item.quantity) {
+        merged.quantity = item.quantity;
+      }
+
+      if (!merged.barcode && item.barcode) {
+        merged.barcode = item.barcode;
+      }
+
+      if (!merged.ingredients && item.ingredients) {
+        merged.ingredients = item.ingredients;
+      }
+
+      if (!merged.description && item.description) {
+        merged.description = item.description;
+      }
+
+      if (
+        item.source &&
+        !merged.sources.includes(item.source)
+      ) {
+        merged.sources.push(item.source);
+      }
+    }
+
+    if (
+      !merged.name &&
+      !merged.brand &&
+      !merged.category &&
+      !merged.image
+    ) {
+      return null;
+    }
+
+    return merged;
+  }
+
+  // ============================================
+  // البحث في جميع المصادر الخارجية
+  // ============================================
+
+  async function searchAllProductSources(barcode) {
+    const cached = productLookupCache.get(barcode);
+
+    if (
+      cached &&
+      Date.now() - cached.time < 5 * 60 * 1000
+    ) {
+      return cached.result;
+    }
+
+    const sources = [
+      {
+        name: 'Open Facts',
+        search: searchOpenFacts
+      },
+      {
+        name: 'ProductGuru',
+        search: searchProductGuru
+      },
+      {
+        name: 'UPCitemdb',
+        search: searchUPCItemDB
+      },
+      {
+        name: 'Datakick',
+        search: searchDatakick
+      }
+    ];
+
+    // تشغيل المصادر بالتوازي حتى لا ننتظر واحداً تلو الآخر
+    const requests = sources.map(async (source) => {
+      try {
+        return await source.search(barcode);
+
+      } catch (error) {
+        console.warn(
+          `${source.name} lookup error:`,
+          error.message || error
+        );
+
+        return null;
+      }
+    });
+
+    const results = await Promise.all(requests);
+
+    const merged = mergeExternalProducts(results);
+
+    productLookupCache.set(barcode, {
+      time: Date.now(),
+      result: merged
+    });
+
+    return merged;
+  }
 
   // ============================================
   // Skeleton Screen — صفحة إضافة المنتجات
@@ -417,160 +920,6 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
 
   // ============================================
-  // استخراج معلومات المنتج من المصدر الخارجي
-  // ============================================
-
-  function getExternalProductData(product) {
-    if (!product) return null;
-
-    const productName =
-      product.product_name_ar ||
-      product.product_name ||
-      product.product_name_en ||
-      product.generic_name_ar ||
-      product.generic_name ||
-      product.abbreviated_product_name ||
-      '';
-
-    const categories = String(
-      product.categories || ''
-    )
-      .split(',')
-      .map(item => item.trim())
-      .filter(Boolean);
-
-    const category =
-      product.categories_hierarchy?.length
-        ? String(product.categories_hierarchy[
-            product.categories_hierarchy.length - 1
-          ]).replace(/^en:/, '').replace(/^ar:/, '')
-        : (categories[0] || '');
-
-    const image =
-      product.image_front_url ||
-      product.image_url ||
-      product.image_front_small_url ||
-      product.image_small_url ||
-      product.image_thumb_url ||
-      product.selected_images?.front?.display?.ar ||
-      product.selected_images?.front?.display?.en ||
-      product.selected_images?.front?.display?.fr ||
-      product.selected_images?.front?.small?.ar ||
-      product.selected_images?.front?.small?.en ||
-      product.selected_images?.front?.small?.fr ||
-      '';
-
-    return {
-      name: String(productName).trim(),
-      category: String(category).trim(),
-      image: String(image).trim()
-    };
-  }
-
-  // ============================================
-  // البحث الخارجي عن الباركود
-  // البحث في جميع أنواع المنتجات
-  // ============================================
-
-  async function searchExternalProduct(barcode) {
-    const cleanBarcode = String(barcode || '').trim();
-
-    if (!cleanBarcode) return null;
-
-    const url =
-      `https://world.openfoodfacts.org/api/v2/product/` +
-      `${encodeURIComponent(cleanBarcode)}.json` +
-      `?product_type=all&lc=ar&cc=ma`;
-
-    try {
-      const controller = new AbortController();
-
-      const timeoutId = setTimeout(() => {
-        controller.abort();
-      }, 12000);
-
-      let response;
-
-      try {
-        response = await fetch(url, {
-          method: 'GET',
-          signal: controller.signal,
-          headers: {
-            Accept: 'application/json'
-          }
-        });
-      } finally {
-        clearTimeout(timeoutId);
-      }
-
-      if (!response.ok) {
-        console.warn(
-          'External product HTTP error:',
-          response.status
-        );
-        return null;
-      }
-
-      const json = await response.json();
-
-      if (
-        Number(json.status) !== 1 ||
-        !json.product
-      ) {
-        return null;
-      }
-
-      return getExternalProductData(json.product);
-
-    } catch (err) {
-      console.warn('External product search error:', err);
-      return null;
-    }
-  }
-
-  // ============================================
-  // تعبئة بيانات المنتج مع المحافظة على البيانات
-  // ============================================
-
-  function fillProductFields(data, barcode, localProduct = null) {
-    if (!data) return;
-
-    const externalName = String(data.name || '').trim();
-    const externalCategory = String(data.category || '').trim();
-    const externalImage = String(data.image || '').trim();
-
-    if (!nameInput.value.trim()) {
-      nameInput.value =
-        externalName ||
-        localProduct?.name ||
-        '';
-    }
-
-    if (!categoryInput.value.trim()) {
-      categoryInput.value =
-        externalCategory ||
-        localProduct?.category ||
-        '';
-    }
-
-    if (!scannedImageUrl) {
-      scannedImageUrl =
-        externalImage ||
-        localProduct?.image_url ||
-        null;
-    }
-
-    if (!priceInput.value || Number(priceInput.value) === 0) {
-      if (localProduct?.price != null) {
-        priceInput.value = Number(localProduct.price).toFixed(2);
-      }
-    }
-
-    skuInput.value = barcode;
-    qtyInput.value = '1';
-  }
-
-  // ============================================
   // الموردون والاقتراحات
   // ============================================
 
@@ -834,171 +1183,173 @@ document.addEventListener('DOMContentLoaded', async () => {
   });
 
   // ============================================
-  // قراءة الباركود والبحث عن المنتج
+  // البحث المحلي ثم البحث العالمي
   // ============================================
 
   async function handleScan(barcode) {
-    const value = String(barcode).trim();
+    const value = String(barcode || '').trim();
     if (!value) return;
 
     hideAlerts();
 
-    // إعادة ضبط الصورة السابقة حتى لا تنتقل لمنتج آخر
     scannedImageUrl = null;
 
-    // إظهار الباركود مباشرة
+    // لا نغير السعر إذا كان المستخدم قد أدخل سعراً مسبقاً
+    const previousPrice = priceInput.value;
+
+    nameInput.value = '';
+    categoryInput.value = '';
     skuInput.value = value;
     qtyInput.value = '1';
 
-    // ==========================================
-    // 1. البحث في منتجات المؤسسة بواسطة SKU
-    // ==========================================
+    scannerHint.textContent = tr(
+      'prod_add_searching',
+      'Searching for product...'
+    );
+
+    // ============================================
+    // 1. البحث في منتجات المؤسسة
+    // ============================================
 
     let localProduct = null;
 
-    const {
-      data: skuProduct,
-      error: skuError
-    } = await db
-      .from('products')
-      .select('*')
-      .eq('organization_id', organizationId)
-      .eq('sku', value)
-      .limit(1)
-      .maybeSingle();
-
-    if (skuError) {
-      console.warn('Local SKU search error:', skuError);
-    }
-
-    if (skuProduct) {
-      localProduct = skuProduct;
-    }
-
-    // ==========================================
-    // 2. البحث في الباركودات الإضافية
-    // ==========================================
-
-    if (!localProduct && hasBarcodeTable) {
-      const {
-        data: aliasRow,
-        error: aliasError
-      } = await db
-        .from('product_barcodes')
-        .select('product_id')
+    try {
+      const { data } = await db
+        .from('products')
+        .select('*')
         .eq('organization_id', organizationId)
-        .eq('barcode', value)
+        .eq('sku', value)
         .limit(1)
         .maybeSingle();
 
-      if (aliasError) {
-        console.warn('Local barcode alias error:', aliasError);
-      }
+      if (data) localProduct = data;
 
-      if (aliasRow?.product_id) {
-        const {
-          data: prod,
-          error: prodError
-        } = await db
-          .from('products')
-          .select('*')
-          .eq('id', aliasRow.product_id)
+    } catch (error) {
+      console.warn('Local SKU lookup error:', error);
+    }
+
+    // ============================================
+    // 2. البحث في الباركودات البديلة
+    // ============================================
+
+    if (!localProduct && hasBarcodeTable) {
+      try {
+        const { data: aliasRow } = await db
+          .from('product_barcodes')
+          .select('product_id')
           .eq('organization_id', organizationId)
+          .eq('barcode', value)
+          .limit(1)
           .maybeSingle();
 
-        if (prodError) {
-          console.warn('Local product detail error:', prodError);
+        if (aliasRow?.product_id) {
+          const { data: prod } = await db
+            .from('products')
+            .select('*')
+            .eq('id', aliasRow.product_id)
+            .eq('organization_id', organizationId)
+            .maybeSingle();
+
+          if (prod) localProduct = prod;
         }
 
-        if (prod) localProduct = prod;
+      } catch (error) {
+        console.warn('Local barcode alias error:', error);
       }
     }
 
-    // ==========================================
-    // 3. إذا وجد المنتج محلياً
-    // ==========================================
+    // ============================================
+    // إذا وجدنا المنتج محلياً
+    // ============================================
 
     if (localProduct) {
       nameInput.value = localProduct.name ?? '';
-      priceInput.value = Number(localProduct.price ?? 0).toFixed(2);
+
+      priceInput.value = Number(
+        localProduct.price ?? 0
+      ).toFixed(2);
+
       categoryInput.value = localProduct.category ?? '';
       qtyInput.value = '1';
       skuInput.value = value;
 
       scannedImageUrl = localProduct.image_url || null;
 
-      // إذا كانت معلوماته كاملة فلا داعي للبحث الخارجي
-      const missingName = !String(localProduct.name || '').trim();
-      const missingCategory = !String(localProduct.category || '').trim();
-      const missingImage = !String(localProduct.image_url || '').trim();
-
-      if (!missingName && !missingCategory && !missingImage) {
-        scannerHint.textContent = tr(
-          'prod_add_scan_found',
-          'تم العثور على المنتج'
-        );
-        return;
-      }
-
-      // البحث الخارجي فقط لاستكمال الحقول الناقصة
       scannerHint.textContent = tr(
-        'prod_add_searching',
-        'جاري البحث عن معلومات المنتج...'
+        'prod_add_local_found',
+        'Product found in your stock'
       );
-
-      const externalData = await searchExternalProduct(value);
-
-      if (externalData) {
-        if (missingName && externalData.name) {
-          nameInput.value = externalData.name;
-        }
-
-        if (missingCategory && externalData.category) {
-          categoryInput.value = externalData.category;
-        }
-
-        if (missingImage && externalData.image) {
-          scannedImageUrl = externalData.image;
-        }
-      }
 
       return;
     }
 
-    // ==========================================
-    // 4. البحث الخارجي في جميع أنواع المنتجات
-    // ==========================================
+    // ============================================
+    // 3. البحث في المصادر الخارجية
+    // ============================================
 
     scannerHint.textContent = tr(
       'prod_add_searching',
-      'جاري البحث عن معلومات المنتج...'
+      'Searching global product databases...'
     );
 
-    const externalData = await searchExternalProduct(value);
+    try {
+      const product = await searchAllProductSources(value);
 
-    if (externalData) {
-      fillProductFields(externalData, value);
+      if (product) {
+        // الاسم
+        if (product.name) {
+          nameInput.value = product.name;
+        }
 
-      scannerHint.textContent = tr(
-        'prod_add_scan_found',
-        'تم العثور على معلومات المنتج'
-      );
+        // الفئة
+        if (product.category) {
+          categoryInput.value = product.category;
+        }
 
-      return;
+        // الصورة
+        if (product.image) {
+          scannedImageUrl = product.image;
+        }
+
+        // لا نغير السعر؛ السعر يحدده المستخدم
+        if (!priceInput.value) {
+          priceInput.value = previousPrice || '0';
+        }
+
+        skuInput.value = value;
+        qtyInput.value = '1';
+
+        const sourceText = product.sources.length
+          ? product.sources.join(' + ')
+          : '';
+
+        scannerHint.textContent = sourceText
+          ? `${tr('prod_add_found', 'Product found')} (${sourceText})`
+          : tr('prod_add_found', 'Product found');
+
+        // تسجيل المعلومات الإضافية في وحدة التحكم للتشخيص
+        console.info('MyStock product lookup:', {
+          barcode: value,
+          product
+        });
+
+        return;
+      }
+
+    } catch (error) {
+      console.warn('Global product lookup error:', error);
     }
 
-    // ==========================================
-    // 5. لم يتم العثور على المنتج
-    // الاحتفاظ بالباركود للإدخال اليدوي
-    // ==========================================
+    // ============================================
+    // لم يتم العثور على المنتج
+    // ============================================
 
     skuInput.value = value;
-    qtyInput.value = '1';
     scannedImageUrl = null;
 
     scannerHint.textContent = tr(
-      'prod_add_scan_not_found',
-      'لم يتم العثور على معلومات المنتج. يمكنك إدخالها يدوياً.'
+      'prod_add_not_found',
+      'Product not found. Enter the product details manually.'
     );
   }
 
