@@ -1,4 +1,3 @@
-
 // ============================================
 // صفحة إضافة منتجات
 // ✅ Skeleton Screen قبل تحميل البيانات
@@ -7,8 +6,98 @@
 // ✅ المسح يملأ الحقول فقط (الإضافة عبر زر "تم")
 // ✅ إصلاح تفريغ حقل الفئة بعد الإضافة
 // ✅ ربط حركة المخزون بالفاتورة (invoice_id)
-// ✅ تحديث البحث عن المنتجات عبر قواعد بيانات متعددة
+// ✅ جلب معلومات المنتج من عدة منصات باركود مجانية
 // ============================================
+
+// ============================================
+// ✅ جلب معلومات المنتج من عدة منصات مجانية
+// 1) Open Food Facts (أغذية)
+// 2) Open Beauty Facts (تجميل)
+// 3) Open Products Facts (منتجات عامة)
+// 4) UPCitemdb Trial (إلكترونيات ومنتجات عامة)
+// ============================================
+async function lookupProductByBarcode(barcode) {
+  const code = String(barcode).trim();
+  if (!code) return null;
+
+  // 1) Open Food Facts
+  try {
+    const res = await fetch(
+      `https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(code)}.json`
+    );
+    const json = await res.json();
+    if (json.status === 1 && json.product) {
+      const p = json.product;
+      return {
+        source: 'openfoodfacts',
+        name: p.product_name_ar || p.product_name || p.product_name_en || '',
+        brand: p.brands || '',
+        category: p.categories ? p.categories.split(',')[0].trim() : '',
+        image: p.image_front_url || p.image_url || '',
+        quantity: p.quantity || ''
+      };
+    }
+  } catch (e) { console.warn('OFF error:', e); }
+
+  // 2) Open Beauty Facts
+  try {
+    const res = await fetch(
+      `https://world.openbeautyfacts.org/api/v2/product/${encodeURIComponent(code)}.json`
+    );
+    const json = await res.json();
+    if (json.status === 1 && json.product) {
+      const p = json.product;
+      return {
+        source: 'openbeautyfacts',
+        name: p.product_name_ar || p.product_name || p.product_name_en || '',
+        brand: p.brands || '',
+        category: p.categories ? p.categories.split(',')[0].trim() : '',
+        image: p.image_front_url || p.image_url || '',
+        quantity: p.quantity || ''
+      };
+    }
+  } catch (e) { console.warn('OBF error:', e); }
+
+  // 3) Open Products Facts
+  try {
+    const res = await fetch(
+      `https://world.openproductsfacts.org/api/v2/product/${encodeURIComponent(code)}.json`
+    );
+    const json = await res.json();
+    if (json.status === 1 && json.product) {
+      const p = json.product;
+      return {
+        source: 'openproductsfacts',
+        name: p.product_name_ar || p.product_name || p.product_name_en || '',
+        brand: p.brands || '',
+        category: p.categories ? p.categories.split(',')[0].trim() : '',
+        image: p.image_front_url || p.image_url || '',
+        quantity: p.quantity || ''
+      };
+    }
+  } catch (e) { console.warn('OPF error:', e); }
+
+  // 4) UPCitemdb Trial (100 طلب/يوم لكل IP)
+  try {
+    const res = await fetch(
+      `https://api.upcitemdb.com/prod/trial/lookup?upc=${encodeURIComponent(code)}`
+    );
+    const json = await res.json();
+    if (json.code === 'OK' && Array.isArray(json.items) && json.items.length > 0) {
+      const item = json.items[0];
+      return {
+        source: 'upcitemdb',
+        name: item.title || '',
+        brand: item.brand || '',
+        category: item.category || '',
+        image: (item.images && item.images[0]) || '',
+        quantity: ''
+      };
+    }
+  } catch (e) { console.warn('UPCitemdb error:', e); }
+
+  return null;
+}
 
 document.addEventListener('DOMContentLoaded', async () => {
   if (window.__productAddLoaded) return;
@@ -48,7 +137,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   document.title = tr('prod_add_title_full', 'Add Products');
 
   // ============================================
-  // Skeleton Screen
+  // Skeleton Screen — صفحة إضافة المنتجات
   // ============================================
 
   const main = document.getElementById('main-content');
@@ -60,7 +149,9 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     main.innerHTML = `
       <div class="add-form add-skeleton-loading">
+
         <div class="form-left-col">
+
           <div class="page-header">
             ${shape('add-skeleton-heading')}
             ${shape('add-skeleton-scan')}
@@ -74,15 +165,18 @@ document.addEventListener('DOMContentLoaded', async () => {
           </div>
 
           <div class="product-input-card card-fields">
+
             <div class="form-grid">
               <div class="form-group">
                 ${shape('add-skeleton-label')}
                 ${shape('add-skeleton-input')}
               </div>
+
               <div class="form-group">
                 ${shape('add-skeleton-label')}
                 ${shape('add-skeleton-input')}
               </div>
+
               <div class="form-group">
                 ${shape('add-skeleton-label')}
                 ${shape('add-skeleton-input')}
@@ -107,10 +201,12 @@ document.addEventListener('DOMContentLoaded', async () => {
               ${shape('add-skeleton-summary-label')}
               ${shape('add-skeleton-summary-value')}
             </div>
+
             <div class="summary-row">
               ${shape('add-skeleton-summary-label')}
               ${shape('add-skeleton-summary-value')}
             </div>
+
             <div class="summary-row highlight">
               ${shape('add-skeleton-summary-label')}
               ${shape('add-skeleton-summary-value')}
@@ -121,23 +217,28 @@ document.addEventListener('DOMContentLoaded', async () => {
             ${shape('add-skeleton-action')}
             ${shape('add-skeleton-action')}
           </div>
+
         </div>
 
         <div class="form-right-col">
           <div class="added-products-section card-added">
+
             ${shape('add-skeleton-section-title')}
+
             <div class="added-products">
               <div class="add-skeleton-empty">
                 ${shape('add-skeleton-empty-icon')}
                 ${shape('add-skeleton-empty-text')}
               </div>
             </div>
+
           </div>
         </div>
       </div>
     `;
   }
 
+  // إظهار Skeleton مباشرة قبل جلب البيانات
   renderAddSkeleton();
 
   // ============================================
@@ -184,11 +285,13 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
 
   // ============================================
-  // عرض الواجهة
+  // عرض الواجهة الحقيقية
+  // إزالة Skeleton تلقائياً باستبدال محتوى main
   // ============================================
 
   main.innerHTML = `
     <div class="add-form">
+
       <div class="form-left-col">
 
         <div class="page-header">
@@ -218,6 +321,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         </div>
 
         <div class="product-input-card card-fields">
+
           <div class="form-grid">
 
             <div class="form-group">
@@ -244,6 +348,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 step="0.01"
               >
             </div>
+
           </div>
 
           <div class="form-group">
@@ -269,6 +374,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             <i class="fas fa-check"></i>
             <span>${tr('prod_add_done')}</span>
           </button>
+
         </div>
 
         <div class="form-summary card-summary">
@@ -276,10 +382,12 @@ document.addEventListener('DOMContentLoaded', async () => {
             <span>${tr('prod_add_sum_count')}</span>
             <strong id="sum-rows">0</strong>
           </div>
+
           <div class="summary-row">
             <span>${tr('prod_add_sum_qty')}</span>
             <strong id="sum-qty">0</strong>
           </div>
+
           <div class="summary-row highlight">
             <span>${tr('prod_add_sum_total')}</span>
             <strong id="sum-total">0.00</strong>
@@ -307,12 +415,15 @@ document.addEventListener('DOMContentLoaded', async () => {
               <p>${tr('prod_add_empty')}</p>
             </div>
           </div>
+
         </div>
       </div>
+
     </div>
 
     <div class="scanner-modal" id="scanner-modal" style="display:none;">
       <div class="scanner-box">
+
         <div class="scanner-header">
           <h3>${tr('prod_add_scan_title')}</h3>
           <button type="button" class="scanner-close" id="scanner-close">
@@ -331,6 +442,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         <p class="scanner-hint" id="scanner-hint">
           ${tr('prod_add_scan_hint')}
         </p>
+
       </div>
     </div>
   `;
@@ -542,162 +654,6 @@ document.addEventListener('DOMContentLoaded', async () => {
   });
 
   // ============================================
-  // أدوات البحث الخارجي عن الباركود
-  // ============================================
-
-  async function fetchBarcodeJson(url, timeout = 6500) {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeout);
-
-    try {
-      const response = await fetch(url, {
-        method: 'GET',
-        headers: {
-          Accept: 'application/json'
-        },
-        signal: controller.signal,
-        cache: 'no-store'
-      });
-
-      if (!response.ok) {
-        throw new Error(`HTTP ${response.status}`);
-      }
-
-      return await response.json();
-
-    } finally {
-      clearTimeout(timer);
-    }
-  }
-
-  function cleanProductText(value) {
-    if (typeof value !== 'string') return '';
-
-    return value
-      .replace(/<[^>]*>/g, ' ')
-      .replace(/\s+/g, ' ')
-      .trim();
-  }
-
-  function getExternalProduct(data) {
-    if (!data || typeof data !== 'object') return null;
-
-    const product = data.product ||
-      data.item ||
-      data.data?.product ||
-      data.data ||
-      data;
-
-    if (!product || typeof product !== 'object') return null;
-
-    const name =
-      cleanProductText(product.product_name_ar) ||
-      cleanProductText(product.product_name) ||
-      cleanProductText(product.product_name_en) ||
-      cleanProductText(product.name_ar) ||
-      cleanProductText(product.name) ||
-      cleanProductText(product.title) ||
-      cleanProductText(product.product) ||
-      cleanProductText(product.generic_name);
-
-    const category =
-      cleanProductText(product.category_name) ||
-      cleanProductText(product.categories) ||
-      cleanProductText(product.category) ||
-      cleanProductText(product.main_category) ||
-      cleanProductText(product.product_type);
-
-    const image =
-      product.image_front_url ||
-      product.image_url ||
-      product.image ||
-      product.image_front_small_url ||
-      product.images?.front?.url ||
-      product.images?.front ||
-      null;
-
-    const brand =
-      cleanProductText(product.brands) ||
-      cleanProductText(product.brand) ||
-      cleanProductText(product.brand_name);
-
-    const validImage =
-      typeof image === 'string' &&
-      /^https?:\/\//i.test(image)
-        ? image
-        : null;
-
-    if (!name && !category && !validImage) return null;
-
-    return {
-      name,
-      category: category
-        ? category.split(',')[0].trim()
-        : '',
-      image: validImage,
-      brand
-    };
-  }
-
-  // ============================================
-  // البحث في قواعد بيانات الباركود
-  // ============================================
-
-  async function searchExternalBarcode(barcode) {
-    const encoded = encodeURIComponent(barcode);
-
-    const sources = [
-      {
-        name: 'ProductGuru',
-        url: `https://myproduct.guru/lookup/${encoded}.json`
-      },
-      {
-        name: 'Open Food Facts',
-        url: `https://world.openfoodfacts.org/api/v3/product/${encoded}.json?product_type=all`
-      },
-      {
-        name: 'Open Beauty Facts',
-        url: `https://world.openbeautyfacts.org/api/v2/product/${encoded}.json`
-      },
-      {
-        name: 'Open Pet Food Facts',
-        url: `https://world.openpetfoodfacts.org/api/v2/product/${encoded}.json`
-      },
-      {
-        name: 'Open Products Facts',
-        url: `https://world.openproductsfacts.org/api/v2/product/${encoded}.json`
-      },
-      {
-        name: 'Open Food Facts V2',
-        url: `https://world.openfoodfacts.org/api/v2/product/${encoded}.json`
-      }
-    ];
-
-    for (const source of sources) {
-      try {
-        const data = await fetchBarcodeJson(source.url);
-        const result = getExternalProduct(data);
-
-        if (result && (result.name || result.category || result.image)) {
-          console.info('Barcode product found:', source.name);
-          return {
-            ...result,
-            source: source.name
-          };
-        }
-
-      } catch (error) {
-        console.warn(
-          `Barcode source unavailable (${source.name}):`,
-          error.message || error
-        );
-      }
-    }
-
-    return null;
-  }
-
-  // ============================================
   // الماسح الضوئي
   // ============================================
 
@@ -813,155 +769,77 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
   });
 
-  // ============================================
-  // معالجة الباركود
-  // البحث المحلي أولاً ثم المصادر الخارجية
-  // ============================================
-
   async function handleScan(barcode) {
-    const value = String(barcode || '').trim();
+    const value = String(barcode).trim();
     if (!value) return;
 
     hideAlerts();
 
-    skuInput.value = value;
-    qtyInput.value = '1';
-    scannedImageUrl = null;
+    // 1) البحث في قاعدة البيانات المحلية أولاً
+    let { data: localProduct } = await db
+      .from('products')
+      .select('*')
+      .eq('organization_id', organizationId)
+      .eq('sku', value)
+      .limit(1)
+      .maybeSingle();
 
-    scannerHint.textContent = tr(
-      'prod_add_searching',
-      'Searching for product information...'
-    );
-
-    // ------------------------------------------
-    // 1. البحث داخل منتجات المؤسسة
-    // ------------------------------------------
-
-    try {
-      let { data: localProduct, error: localError } = await db
-        .from('products')
-        .select('*')
+    if (!localProduct && hasBarcodeTable) {
+      const { data: aliasRow } = await db
+        .from('product_barcodes')
+        .select('product_id')
         .eq('organization_id', organizationId)
-        .eq('sku', value)
+        .eq('barcode', value)
         .limit(1)
         .maybeSingle();
 
-      if (localError) {
-        console.warn('Local SKU search error:', localError);
+      if (aliasRow?.product_id) {
+        const { data: prod } = await db
+          .from('products')
+          .select('*')
+          .eq('id', aliasRow.product_id)
+          .single();
+
+        if (prod) localProduct = prod;
       }
-
-      // البحث في الباركودات الإضافية
-      if (!localProduct && hasBarcodeTable) {
-        try {
-          const { data: aliasRow, error: aliasError } = await db
-            .from('product_barcodes')
-            .select('product_id')
-            .eq('organization_id', organizationId)
-            .eq('barcode', value)
-            .limit(1)
-            .maybeSingle();
-
-          if (aliasError) {
-            console.warn('Barcode alias search error:', aliasError);
-          }
-
-          if (aliasRow?.product_id) {
-            const { data: prod, error: prodError } = await db
-              .from('products')
-              .select('*')
-              .eq('id', aliasRow.product_id)
-              .eq('organization_id', organizationId)
-              .maybeSingle();
-
-            if (prodError) {
-              console.warn('Local product load error:', prodError);
-            }
-
-            if (prod) localProduct = prod;
-          }
-
-        } catch (error) {
-          console.warn('Local barcode table error:', error);
-        }
-      }
-
-      // إذا وجد المنتج محلياً لا نحتاج المصادر الخارجية
-      if (localProduct) {
-        nameInput.value = localProduct.name ?? '';
-        priceInput.value = Number(localProduct.price ?? 0).toFixed(2);
-        categoryInput.value = localProduct.category ?? '';
-        qtyInput.value = '1';
-        skuInput.value = value;
-
-        scannedImageUrl = localProduct.image_url || null;
-
-        scannerHint.textContent = tr(
-          'prod_add_local_found',
-          'Product found in your inventory'
-        );
-
-        return;
-      }
-
-    } catch (error) {
-      console.warn('Local product lookup failed:', error);
     }
 
-    // ------------------------------------------
-    // 2. البحث في قواعد البيانات الخارجية
-    // ------------------------------------------
+    if (localProduct) {
+      nameInput.value = localProduct.name ?? '';
+      priceInput.value = Number(localProduct.price ?? 0).toFixed(2);
+      categoryInput.value = localProduct.category ?? '';
+      qtyInput.value = '1';
+      skuInput.value = value;
+
+      scannedImageUrl = localProduct.image_url || null;
+      return;
+    }
+
+    // 2) البحث في قواعد البيانات المجانية (OFF → OBF → OPF → UPCitemdb)
+    scannerHint.textContent = tr('prod_add_searching');
 
     try {
-      const product = await searchExternalBarcode(value);
+      const found = await lookupProductByBarcode(value);
 
-      if (product) {
-        if (product.name) {
-          nameInput.value = product.name;
-        }
-
-        if (product.category) {
-          categoryInput.value = product.category;
-        }
-
-        if (product.image) {
-          scannedImageUrl = product.image;
-        }
+      if (found) {
+        if (found.name) nameInput.value = found.name;
+        if (found.category) categoryInput.value = found.category;
+        if (found.image) scannedImageUrl = found.image;
 
         skuInput.value = value;
         qtyInput.value = '1';
 
-        scannerHint.textContent = tr(
-          'prod_add_product_found',
-          'Product information found'
-        );
-
-        console.info('Product information:', {
-          source: product.source,
-          brand: product.brand || '',
-          name: product.name || '',
-          category: product.category || '',
-          image: product.image || ''
-        });
-
+        console.log('✅ Product found from:', found.source, found);
         return;
       }
 
-    } catch (error) {
-      console.warn('External barcode search error:', error);
+    } catch (err) {
+      console.warn('Lookup error:', err);
     }
 
-    // ------------------------------------------
-    // 3. لم يتم العثور على المنتج
-    // ------------------------------------------
-
+    // 3) لم يُعثر على المنتج في أي مصدر
     skuInput.value = value;
-    qtyInput.value = '1';
     scannedImageUrl = null;
-
-    scannerHint.textContent = tr(
-      'prod_add_not_found',
-      'Product not found. Enter its information manually.'
-    );
   }
 
   scanBtn.addEventListener('click', startScanner);
@@ -1009,6 +887,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
       return `
         <div class="added-product-card">
+
           <div class="added-product-image">
             ${imgHtml}
           </div>
@@ -1023,6 +902,7 @@ document.addEventListener('DOMContentLoaded', async () => {
           </div>
 
           <div class="added-product-stats">
+
             <div class="stat-mini">
               <span>${tr('products_qty')}</span>
               <b>${Number(p.qty)}</b>
@@ -1039,6 +919,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 ${(Number(p.qty) * Number(p.price)).toFixed(2)}
               </b>
             </div>
+
           </div>
 
           <button
@@ -1049,6 +930,7 @@ document.addEventListener('DOMContentLoaded', async () => {
           >
             <i class="fas fa-xmark"></i>
           </button>
+
         </div>
       `;
     }).join('');
@@ -1437,7 +1319,9 @@ document.addEventListener('DOMContentLoaded', async () => {
             );
         }
 
+        // ============================================
         // إنشاء حركة المخزون وربطها بالفاتورة
+        // ============================================
 
         const {
           data: newMovement,
@@ -1463,7 +1347,9 @@ document.addEventListener('DOMContentLoaded', async () => {
           );
         }
 
+        // ============================================
         // تسجيل العملية في سجل التقارير
+        // ============================================
 
         const { error: logErr } = await db
           .from('operation_logs')
