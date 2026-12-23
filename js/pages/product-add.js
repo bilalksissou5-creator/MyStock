@@ -6,78 +6,44 @@
 // ✅ المسح يملأ الحقول فقط (الإضافة عبر زر "تم")
 // ✅ إصلاح تفريغ حقل الفئة بعد الإضافة
 // ✅ ربط حركة المخزون بالفاتورة (invoice_id)
-// ✅ جلب معلومات المنتج من عدة منصات باركود مجانية
+// ✅ جلب معلومات المنتج من عدة منصات + دمج النتائج
+// ✅ الذاكرة المؤقتة (barcode_cache) لتسريع المسح المتكرر
+// ✅ استنتاج بلد الصنع من بادئة الباركود (GS1)
 // ============================================
 
 // ============================================
-// ✅ جلب معلومات المنتج من عدة منصات مجانية
-// 1) Open Food Facts (أغذية)
-// 2) Open Beauty Facts (تجميل)
-// 3) Open Products Facts (منتجات عامة)
-// 4) UPCitemdb Trial (إلكترونيات ومنتجات عامة)
+// ✅ دمج نتائج عدة مصادر باركود
+// 1) Open Facts v3 (يوجه تلقائياً للأغذية/التجميل/المنتجات)
+// 2) UPCitemdb (722 مليون منتج - 100 طلب/يوم/IP)
+// 3) Bluesoft Cosmos (يتطلب مفتاحاً - اختياري)
+// 4) Google Books (ISBN - كتب)
 // ============================================
 async function lookupProductByBarcode(barcode) {
   const code = String(barcode).trim();
   if (!code) return null;
 
-  // 1) Open Food Facts
+  const results = [];
+
+  // 1) Open Facts v3 (all product types)
   try {
     const res = await fetch(
-      `https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(code)}.json`
+      `https://world.openfoodfacts.org/api/v3/product/${encodeURIComponent(code)}?product_type=all&fields=product_name,product_name_ar,brands,categories,image_front_url,image_url,quantity`
     );
     const json = await res.json();
-    if (json.status === 1 && json.product) {
+    if (json.status === 'success' && json.product) {
       const p = json.product;
-      return {
-        source: 'openfoodfacts',
-        name: p.product_name_ar || p.product_name || p.product_name_en || '',
+      results.push({
+        source: 'open-facts',
+        name: p.product_name_ar || p.product_name || '',
         brand: p.brands || '',
         category: p.categories ? p.categories.split(',')[0].trim() : '',
         image: p.image_front_url || p.image_url || '',
         quantity: p.quantity || ''
-      };
+      });
     }
-  } catch (e) { console.warn('OFF error:', e); }
+  } catch (e) { console.warn('Open Facts v3 error:', e); }
 
-  // 2) Open Beauty Facts
-  try {
-    const res = await fetch(
-      `https://world.openbeautyfacts.org/api/v2/product/${encodeURIComponent(code)}.json`
-    );
-    const json = await res.json();
-    if (json.status === 1 && json.product) {
-      const p = json.product;
-      return {
-        source: 'openbeautyfacts',
-        name: p.product_name_ar || p.product_name || p.product_name_en || '',
-        brand: p.brands || '',
-        category: p.categories ? p.categories.split(',')[0].trim() : '',
-        image: p.image_front_url || p.image_url || '',
-        quantity: p.quantity || ''
-      };
-    }
-  } catch (e) { console.warn('OBF error:', e); }
-
-  // 3) Open Products Facts
-  try {
-    const res = await fetch(
-      `https://world.openproductsfacts.org/api/v2/product/${encodeURIComponent(code)}.json`
-    );
-    const json = await res.json();
-    if (json.status === 1 && json.product) {
-      const p = json.product;
-      return {
-        source: 'openproductsfacts',
-        name: p.product_name_ar || p.product_name || p.product_name_en || '',
-        brand: p.brands || '',
-        category: p.categories ? p.categories.split(',')[0].trim() : '',
-        image: p.image_front_url || p.image_url || '',
-        quantity: p.quantity || ''
-      };
-    }
-  } catch (e) { console.warn('OPF error:', e); }
-
-  // 4) UPCitemdb Trial (100 طلب/يوم لكل IP)
+  // 2) UPCitemdb
   try {
     const res = await fetch(
       `https://api.upcitemdb.com/prod/trial/lookup?upc=${encodeURIComponent(code)}`
@@ -85,18 +51,105 @@ async function lookupProductByBarcode(barcode) {
     const json = await res.json();
     if (json.code === 'OK' && Array.isArray(json.items) && json.items.length > 0) {
       const item = json.items[0];
-      return {
+      results.push({
         source: 'upcitemdb',
         name: item.title || '',
         brand: item.brand || '',
         category: item.category || '',
         image: (item.images && item.images[0]) || '',
-        quantity: ''
-      };
+        quantity: item.size || ''
+      });
     }
   } catch (e) { console.warn('UPCitemdb error:', e); }
 
-  return null;
+  // 3) Bluesoft Cosmos (اختياري - يحتاج مفتاح في localStorage)
+  try {
+    const cosmosToken = localStorage.getItem('cosmos_token') || '';
+    if (cosmosToken) {
+      const res = await fetch(
+        `https://api.cosmos.bluesoft.com.br/gtins/${encodeURIComponent(code)}.json`,
+        { headers: { 'X-Cosmos-Token': cosmosToken } }
+      );
+      if (res.ok) {
+        const item = await res.json();
+        results.push({
+          source: 'bluesoft',
+          name: item.description || '',
+          brand: item.brand?.name || '',
+          category: item.gpc?.description || '',
+          image: item.thumbnail || '',
+          quantity: item.net_weight ? `${item.net_weight} ${item.net_measure || ''}`.trim() : ''
+        });
+      }
+    }
+  } catch (e) { console.warn('Bluesoft error:', e); }
+
+  // 4) Google Books (ISBN)
+  try {
+    const res = await fetch(
+      `https://www.googleapis.com/books/v1/volumes?q=isbn:${encodeURIComponent(code)}`
+    );
+    const json = await res.json();
+    if (json.totalItems > 0 && json.items?.[0]?.volumeInfo) {
+      const v = json.items[0].volumeInfo;
+      results.push({
+        source: 'google-books',
+        name: v.title || '',
+        brand: v.authors?.join(', ') || '',
+        category: v.categories?.[0] || '',
+        image: v.imageLinks?.thumbnail || '',
+        quantity: ''
+      });
+    }
+  } catch (e) { console.warn('Google Books error:', e); }
+
+  // ============================================
+  // دمج النتائج: نأخذ أول قيمة غير فارغة لكل حقل
+  // ============================================
+  if (results.length === 0) return null;
+
+  const merged = {
+    source: results.map(r => r.source).join('+'),
+    name: results.find(r => r.name)?.name || '',
+    brand: results.find(r => r.brand)?.brand || '',
+    category: results.find(r => r.category)?.category || '',
+    image: results.find(r => r.image)?.image || '',
+    quantity: results.find(r => r.quantity)?.quantity || ''
+  };
+
+  return merged;
+}
+
+// ============================================
+// ✅ استنتاج بلد الصنع من بادئة GS1
+// ============================================
+function suggestFromBarcode(barcode) {
+  const code = String(barcode).replace(/\D/g, '');
+  if (code.length < 8) return null;
+
+  const prefix3 = code.substring(0, 3);
+  const prefix2 = code.substring(0, 2);
+
+  const countryMap = {
+    '611': 'المغرب',
+    '613': 'الجزائر',
+    '619': 'تونس',
+    '628': 'السعودية',
+    '629': 'الإمارات',
+    '60': 'جنوب أفريقيا',
+    '890': 'الهند',
+    '69': 'الصين',
+    '45': 'اليابان',
+    '00': 'أمريكا',
+    '30': 'فرنسا',
+    '40': 'ألمانيا',
+    '800': 'إيطاليا',
+    '841': 'إسبانيا',
+    '50': 'المملكة المتحدة'
+  };
+
+  const country = countryMap[prefix3] || countryMap[prefix2] || 'غير معروف';
+  return { country, prefix: prefix3 };
 }
 
 document.addEventListener('DOMContentLoaded', async () => {
@@ -282,6 +335,19 @@ document.addEventListener('DOMContentLoaded', async () => {
     hasBarcodeTable = !error;
   } catch (e) {
     hasBarcodeTable = false;
+  }
+
+  // ✅ التحقق من وجود جدول barcode_cache
+  let hasCacheTable = false;
+  try {
+    const { error } = await db
+      .from('barcode_cache')
+      .select('barcode')
+      .limit(1);
+
+    hasCacheTable = !error;
+  } catch (e) {
+    hasCacheTable = false;
   }
 
   // ============================================
@@ -484,6 +550,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   let html5QrCode = null;
   let scannedImageUrl = null;
   let currentFacingMode = 'environment';
+  let lastScannedBarcode = '';
 
   // ============================================
   // التنبيهات
@@ -769,13 +836,22 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
   });
 
+  // ============================================
+  // المسح: البحث المحلي → الكاش → APIs → GS1 hint
+  // ============================================
+
   async function handleScan(barcode) {
     const value = String(barcode).trim();
     if (!value) return;
 
     hideAlerts();
 
-    // 1) البحث في قاعدة البيانات المحلية أولاً
+    lastScannedBarcode = value;
+
+    // ------------------------------------------
+    // 1) البحث في قاعدة البيانات المحلية (منتج موجود فعلاً)
+    // ------------------------------------------
+
     let { data: localProduct } = await db
       .from('products')
       .select('*')
@@ -812,16 +888,51 @@ document.addEventListener('DOMContentLoaded', async () => {
       skuInput.value = value;
 
       scannedImageUrl = localProduct.image_url || null;
+      console.log('✅ Found locally');
       return;
     }
 
-    // 2) البحث في قواعد البيانات المجانية (OFF → OBF → OPF → UPCitemdb)
+    // ------------------------------------------
+    // 2) البحث في الذاكرة المؤقتة (barcode_cache)
+    // ------------------------------------------
+
+    if (hasCacheTable) {
+      try {
+        const { data: cached } = await db
+          .from('barcode_cache')
+          .select('*')
+          .eq('organization_id', organizationId)
+          .eq('barcode', value)
+          .maybeSingle();
+
+        if (cached) {
+          if (cached.name) nameInput.value = cached.name;
+          if (cached.category) categoryInput.value = cached.category;
+          if (cached.image_url) scannedImageUrl = cached.image_url;
+
+          skuInput.value = value;
+          qtyInput.value = '1';
+
+          console.log('✅ Found in cache (source:', cached.source, ')');
+          return;
+        }
+      } catch (e) {
+        console.warn('Cache read error:', e);
+      }
+    }
+
+    // ------------------------------------------
+    // 3) البحث في المصادر الخارجية (دمج نتائج)
+    // ------------------------------------------
+
     scannerHint.textContent = tr('prod_add_searching');
 
     try {
       const found = await lookupProductByBarcode(value);
 
       if (found) {
+        console.log('📦 Source:', found.source, found);
+
         if (found.name) nameInput.value = found.name;
         if (found.category) categoryInput.value = found.category;
         if (found.image) scannedImageUrl = found.image;
@@ -829,7 +940,24 @@ document.addEventListener('DOMContentLoaded', async () => {
         skuInput.value = value;
         qtyInput.value = '1';
 
-        console.log('✅ Product found from:', found.source, found);
+        // ✅ حفظ في الذاكرة المؤقتة
+        if (hasCacheTable) {
+          try {
+            await db.from('barcode_cache').upsert({
+              barcode: value,
+              organization_id: organizationId,
+              name: found.name || '',
+              brand: found.brand || '',
+              category: found.category || '',
+              image_url: found.image || '',
+              quantity: found.quantity || '',
+              source: found.source
+            }, { onConflict: 'barcode' });
+          } catch (cacheErr) {
+            console.warn('Cache write error:', cacheErr);
+          }
+        }
+
         return;
       }
 
@@ -837,7 +965,16 @@ document.addEventListener('DOMContentLoaded', async () => {
       console.warn('Lookup error:', err);
     }
 
-    // 3) لم يُعثر على المنتج في أي مصدر
+    // ------------------------------------------
+    // 4) لم يُعثر → عرض بلد الصنع المتوقع (GS1)
+    // ------------------------------------------
+
+    const hint = suggestFromBarcode(value);
+    if (hint && hint.country !== 'غير معروف') {
+      scannerHint.textContent =
+        `المنتج غير موجود في القواعد. قد يكون من: ${hint.country}`;
+    }
+
     skuInput.value = value;
     scannedImageUrl = null;
   }
@@ -1047,6 +1184,19 @@ document.addEventListener('DOMContentLoaded', async () => {
           skus: skuValue ? [skuValue] : [finalSku],
           image_url: scannedImageUrl
         });
+      }
+
+      // ✅ حفظ في الكاش إذا كان المستخدم أدخل البيانات يدوياً
+      if (hasCacheTable && skuValue) {
+        db.from('barcode_cache').upsert({
+          barcode: skuValue,
+          organization_id: organizationId,
+          name: name,
+          category: category,
+          image_url: scannedImageUrl || '',
+          source: 'manual'
+        }, { onConflict: 'barcode', ignoreDuplicates: true })
+          .catch(e => console.warn('Cache save error:', e));
       }
 
       nameInput.value = '';
