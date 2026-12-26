@@ -9,6 +9,7 @@
 // ✅ جلب معلومات المنتج من عدة منصات + دمج النتائج
 // ✅ الذاكرة المؤقتة (barcode_cache) لتسريع المسح المتكرر
 // ✅ استنتاج بلد الصنع من بادئة الباركود (GS1)
+// ✅ إصلاح: حفظ الكاش لم يعد يكسر عملية الإضافة للسلة
 // ============================================
 
 // ============================================
@@ -1186,17 +1187,24 @@ document.addEventListener('DOMContentLoaded', async () => {
         });
       }
 
-      // ✅ حفظ في الكاش إذا كان المستخدم أدخل البيانات يدوياً
+      // ✅ حفظ في الكاش (لا يعطل العملية الرئيسية)
       if (hasCacheTable && skuValue) {
-        db.from('barcode_cache').upsert({
-          barcode: skuValue,
-          organization_id: organizationId,
-          name: name,
-          category: category,
-          image_url: scannedImageUrl || '',
-          source: 'manual'
-        }, { onConflict: 'barcode', ignoreDuplicates: true })
-          .catch(e => console.warn('Cache save error:', e));
+        (async () => {
+          try {
+            const { error } = await db.from('barcode_cache').upsert({
+              barcode: skuValue,
+              organization_id: organizationId,
+              name: name,
+              category: category,
+              image_url: scannedImageUrl || '',
+              source: 'manual'
+            }, { onConflict: 'barcode', ignoreDuplicates: true });
+
+            if (error) console.warn('Cache save error:', error);
+          } catch (e) {
+            console.warn('Cache save error:', e);
+          }
+        })();
       }
 
       nameInput.value = '';
