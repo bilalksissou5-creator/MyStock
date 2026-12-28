@@ -1,11 +1,12 @@
 // ============================================
 // الهيكل المشترك (Header + Sidebar)
 // ✅ إصلاح زر الرجوع للعمل بشكل طبيعي مع الإطار
-// ✅ إضافة زر سلة المحذوفات
-// ✅ إضافة زر التقارير الرئيسية
+// ✅ إضافة زر سلة المحذوفات + التقارير
 // ✅ إخفاء العناصر المحذوفة من البحث الشامل
-// ✅ إضافة شريط تحميل تدريجي عند التنقل بين الصفحات
+// ✅ شريط تحميل تدريجي عند التنقل
 // ✅ مزامنة سجل التنقل الذكي (History) لدعم زر الرجوع بترتيب
+// ✅ استخدام iframe.src فقط (إدخال واحد لكل نقرة)
+// ✅ مزامنة شريط العنوان بـ replaceState (بدون إضافة إدخال)
 // ============================================
 
 const ALLOWED_PAGES = [
@@ -161,7 +162,7 @@ function renderLayout(activePage) {
     { href: '/trash.html', labelKey: 'nav_trash', icon: 'fa-trash-can' },
   ];
 
-  // ✅ التعديل 1: حذف target="content-frame" من الروابط
+  // ✅ بدون target="content-frame" (التنقل يتم عبر iframe.src في JS)
   const navHTML = navItems.map(item => `
     <a href="${item.href}" class="nav-item ${activePage === item.href ? 'active' : ''}">
       <i class="fas ${item.icon}"></i>
@@ -195,17 +196,13 @@ function renderLayout(activePage) {
         transform: translateX(-110%);
       }
 
-      #page-progress.page-progress-loading {
-        opacity: 1;
-      }
+      #page-progress.page-progress-loading { opacity: 1; }
 
       #page-progress.page-progress-loading span {
         animation: pageProgressMove 1.2s ease-in-out infinite;
       }
 
-      #page-progress.page-progress-done {
-        opacity: 0;
-      }
+      #page-progress.page-progress-done { opacity: 0; }
 
       #page-progress.page-progress-done span {
         width: 100%;
@@ -215,26 +212,13 @@ function renderLayout(activePage) {
       }
 
       @keyframes pageProgressMove {
-        0% {
-          transform: translateX(-110%);
-          width: 35%;
-        }
-
-        50% {
-          transform: translateX(100%);
-          width: 45%;
-        }
-
-        100% {
-          transform: translateX(300%);
-          width: 35%;
-        }
+        0% { transform: translateX(-110%); width: 35%; }
+        50% { transform: translateX(100%); width: 45%; }
+        100% { transform: translateX(300%); width: 35%; }
       }
 
       @media (prefers-reduced-motion: reduce) {
-        #page-progress.page-progress-loading span {
-          animation-duration: 2.5s;
-        }
+        #page-progress.page-progress-loading span { animation-duration: 2.5s; }
       }
     </style>
 
@@ -269,9 +253,7 @@ function renderLayout(activePage) {
 
     <div class="body" id="app-body">
       <aside class="sidebar" id="app-sidebar">
-        <nav class="nav">
-          ${navHTML}
-        </nav>
+        <nav class="nav">${navHTML}</nav>
 
         <div class="sidebar-footer">
           <a href="/profile.html" target="content-frame" class="nav-item ${activePage === '/profile.html' ? 'active' : ''}">
@@ -309,13 +291,8 @@ function renderLayout(activePage) {
   document.querySelectorAll('.logout').forEach(b => {
     b.addEventListener('click', async (e) => {
       e.preventDefault();
-
-      if (typeof logout === 'function') {
-        await logout();
-      } else {
-        await db.auth.signOut();
-        window.location.href = '/';
-      }
+      if (typeof logout === 'function') await logout();
+      else { await db.auth.signOut(); window.location.href = '/'; }
     });
   });
 
@@ -333,9 +310,7 @@ function renderLayout(activePage) {
       bodyEl.classList.add('sidebar-hidden-mobile');
     } else {
       bodyEl.classList.remove('sidebar-hidden-mobile', 'sidebar-closed');
-
       const isMini = localStorage.getItem('sidebar_mini') !== 'false';
-
       if (isMini) bodyEl.classList.add('sidebar-mini');
       else bodyEl.classList.remove('sidebar-mini');
     }
@@ -346,24 +321,20 @@ function renderLayout(activePage) {
   if (toggleBtn) {
     toggleBtn.addEventListener('click', (e) => {
       e.stopPropagation();
-
       if (isMobile()) {
         bodyEl.classList.toggle('sidebar-hidden-mobile');
       } else {
         bodyEl.classList.toggle('sidebar-mini');
-        localStorage.setItem(
-          'sidebar_mini',
-          bodyEl.classList.contains('sidebar-mini')
-        );
+        localStorage.setItem('sidebar_mini', bodyEl.classList.contains('sidebar-mini'));
       }
     });
   }
 
   // ============================================
   // التنقل بين الصفحات (القائمة الجانبية)
+  // ✅ استخدام iframe.src فقط → إدخال واحد في السجل المشترك
   // ============================================
 
-  // ✅ التعديل 2: إضافة e.preventDefault() لمنع السلوك الافتراضي للرابط
   document.querySelectorAll('.nav-item').forEach(link => {
     link.addEventListener('click', (e) => {
       if (link.id === 'logout-btn') return;
@@ -371,32 +342,23 @@ function renderLayout(activePage) {
       e.preventDefault();
 
       const targetUrl = link.getAttribute('href');
-      const currentUrl = window.location.pathname + window.location.search;
+      if (!targetUrl || targetUrl === '#') return;
 
-      // تجاهل النقر إذا كنا في نفس الصفحة بالفعل
-      if (targetUrl === currentUrl) {
-        if (isMobile()) bodyEl.classList.add('sidebar-hidden-mobile');
-        return;
-      }
-
-      if (targetUrl && targetUrl !== '#') {
-        window.showPageProgress();
-        
-        // تحديث السجل الرئيسي للمتصفح
-        window.history.pushState({ path: targetUrl }, '', targetUrl);
-        
-        // تحديث الإطار باستخدام replace لتجنب تكرار السجل داخل الإطار
-        try {
-          mainIframe.contentWindow.location.replace(targetUrl);
-        } catch (err) {
-          mainIframe.src = targetUrl;
+      // تجاهل النقر إذا كنا في نفس الصفحة
+      try {
+        const currentIframePath = mainIframe.contentWindow.location.pathname + mainIframe.contentWindow.location.search;
+        if (targetUrl === currentIframePath) {
+          if (isMobile()) bodyEl.classList.add('sidebar-hidden-mobile');
+          return;
         }
-      }
+      } catch (err) {}
 
-      document.querySelectorAll('.nav-item').forEach(el => {
-        el.classList.remove('active');
-      });
+      window.showPageProgress();
 
+      // ✅ التنقل عبر src → إدخال واحد فقط في السجل المشترك
+      mainIframe.src = targetUrl;
+
+      document.querySelectorAll('.nav-item').forEach(el => el.classList.remove('active'));
       link.classList.add('active');
 
       if (isMobile()) {
@@ -409,72 +371,43 @@ function renderLayout(activePage) {
   });
 
   // ============================================
-  // مزامنة سجل التنقل عند تحميل الإطار
+  // مزامنة شريط العنوان عند تحميل الإطار
+  // ✅ replaceState لا يضيف إدخالاً للسجل
   // ============================================
+
   if (mainIframe) {
     mainIframe.addEventListener('load', () => {
       window.hidePageProgress();
-      
+
       try {
         const iframeUrl = new URL(mainIframe.contentWindow.location.href);
-        
-        // تجاهل الروابط الخارجية
         if (iframeUrl.origin !== window.location.origin) return;
 
         const iframePath = iframeUrl.pathname + iframeUrl.search;
         const parentPath = window.location.pathname + window.location.search;
 
-        // حفظ آخر صفحة تمت زيارتها
         localStorage.setItem('mystock_last_visited_page', iframePath);
 
-        // إذا تم التغيير من داخل الإطار (مثل الضغط على منتج)، نضيفه لسجل المتصفح
+        // ✅ مزامنة شريط العنوان فقط إذا اختلف
         if (iframePath !== parentPath) {
-          window.history.pushState({ path: iframePath }, '', iframePath);
+          window.history.replaceState({ path: iframePath }, '', iframePath);
         }
 
-        // تحديث الزر النشط في القائمة
         document.querySelectorAll('.nav-item').forEach(el => el.classList.remove('active'));
         const activeLink = document.querySelector(`.nav-item[href="${iframePath}"]`);
         if (activeLink) activeLink.classList.add('active');
 
-      } catch (e) {
-        console.warn('History sync failed:', e);
+      } catch (err) {
+        console.warn('History sync failed:', err);
       }
     });
   }
 
   // ============================================
-  // دعم زر الرجوع (الرجوع الذكي بترتيب)
+  // ❌ حذف popstate تماماً
+  // السبب: المتصفح يتعامل مع iframe تلقائياً عبر السجل المشترك
+  // معالج popstate إضافي = تنقل مزدوج = حلقة
   // ============================================
-  window.addEventListener('popstate', (e) => {
-    if (!mainIframe) return;
-
-    const path = e.state && e.state.path
-      ? e.state.path
-      : (window.location.pathname + window.location.search);
-
-    // إذا كنا بالفعل في هذه الصفحة، لا تفعل شيئاً
-    try {
-      const currentIframePath = mainIframe.contentWindow.location.pathname + mainIframe.contentWindow.location.search;
-      if (currentIframePath === path) return;
-    } catch (err) {}
-
-    window.showPageProgress();
-    
-    // تحميل الصفحة السابقة في الإطار باستخدام replace (لتجنب إضافة سجل للإطار)
-    try {
-      mainIframe.contentWindow.location.replace(path);
-    } catch (err) {
-      mainIframe.src = path;
-    }
-
-    document.querySelectorAll('.nav-item').forEach(el => {
-      el.classList.remove('active');
-    });
-
-    const activeLink = document.querySelector(`.nav-item[href="${path}"]`);
-    if (activeLink) activeLink.classList.add('active');
-  });
 
   if (typeof startNotifPolling === 'function') {
     startNotifPolling();
@@ -542,16 +475,12 @@ async function initGlobalSearch() {
     if (!text) return 0;
     const normText = normArabic(text);
     if (!normText || !normQuery) return 0;
-
     if (normText === normQuery) return 100;
     if (normText.startsWith(normQuery)) return 85;
-
     const words = normText.split(' ');
     if (words.some(w => w === normQuery)) return 80;
     if (words.some(w => w.startsWith(normQuery))) return 70;
-
     if (normText.includes(normQuery)) return 50;
-
     if (/^[a-z0-9]+$/.test(normQuery) && normQuery.length >= 3) {
       if (Math.abs(normText.length - normQuery.length) <= 3) {
         let i = 0;
@@ -658,7 +587,7 @@ async function initGlobalSearch() {
       html += `<div class="search-result-group"><div class="search-result-group-title">${g.title}</div>`;
       g.items.forEach(item => {
         html += `
-          <a href="${escapeHtml(item.url)}" target="content-frame" class="search-result-item" style="text-decoration:none;color:inherit;">
+          <a href="${escapeHtml(item.url)}" class="search-result-item" style="text-decoration:none;color:inherit;">
             <div class="search-result-icon ${item.type}">
               <i class="fas ${item.icon}"></i>
             </div>
@@ -676,6 +605,7 @@ async function initGlobalSearch() {
     dropdown.classList.add('show');
     activeIndex = -1;
 
+    // ✅ التنقل عبر src (إدخال واحد للسجل)
     dropdown.querySelectorAll('.search-result-item').forEach(el => {
       el.addEventListener('mousedown', (e) => {
         e.preventDefault();
@@ -688,22 +618,10 @@ async function initGlobalSearch() {
           const iframe = document.getElementById('main-content');
           if (iframe) {
             window.showPageProgress();
-            
-            // تحديث السجل الرئيسي
-            window.history.pushState({ path: url }, '', url);
-            
-            // تحديث الإطار باستخدام replace
-            try {
-              iframe.contentWindow.location.replace(url);
-            } catch (err) {
-              iframe.src = url;
-            }
+            iframe.src = url;
           }
 
-          document.querySelectorAll('.nav-item').forEach(nav => {
-            nav.classList.remove('active');
-          });
-
+          document.querySelectorAll('.nav-item').forEach(nav => nav.classList.remove('active'));
           const bodyEl = document.getElementById('app-body');
           if (bodyEl && !window.matchMedia('(max-width: 768px)').matches) {
             bodyEl.classList.add('sidebar-mini');
@@ -851,18 +769,11 @@ async function initGlobalSearch() {
         if (url) {
           saveToHistory(currentQuery || input.value);
           hideDropdown();
-          
+
           const iframe = document.getElementById('main-content');
           if (iframe) {
             window.showPageProgress();
-            
-            window.history.pushState({ path: url }, '', url);
-            
-            try {
-              iframe.contentWindow.location.replace(url);
-            } catch (err) {
-              iframe.src = url;
-            }
+            iframe.src = url;
           }
 
           document.querySelectorAll('.nav-item').forEach(nav => nav.classList.remove('active'));
@@ -883,23 +794,21 @@ async function initGlobalSearch() {
   input.value = '';
 }
 
+// ============================================
+// استقبال الرسائل من الإطار الداخلي
+// ============================================
+
 window.addEventListener('message', (event) => {
   const data = event.data;
   if (!data || typeof data !== 'object') return;
 
+  // ✅ التنقل عبر src فقط
   if (data.type === 'PRODUCT_SELECTED' && data.productId) {
     const url = `/products/detail.html?id=${encodeURIComponent(data.productId)}`;
     const iframe = document.getElementById('main-content');
     if (iframe) {
       window.showPageProgress();
-      
-      window.history.pushState({ path: url }, '', url);
-      
-      try {
-        iframe.contentWindow.location.replace(url);
-      } catch (err) {
-        iframe.src = url;
-      }
+      iframe.src = url;
     }
   }
 });
