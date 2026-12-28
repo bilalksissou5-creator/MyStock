@@ -31,7 +31,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   const orgId = profile.organization_id;
 
-  let currentPeriod = 'month'; 
+  let currentPeriod = 'today'; 
   let currentPage = 1;
   const PAGE_SIZE = 20;
   let totalItems = 0;
