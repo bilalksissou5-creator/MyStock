@@ -45,7 +45,8 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   const orgId = profile.organization_id;
 
-  let currentPeriod = 'month';
+  // ✅ التعديل 1: الفترة الافتراضية "اليوم"
+  let currentPeriod = 'today';
   let currentPage = 1;
   const PAGE_SIZE = 20;
   let totalItems = 0;
@@ -67,10 +68,11 @@ document.addEventListener('DOMContentLoaded', async () => {
           ${tr('reports_add_products', 'Product Addition Report')}
         </h3>
 
+        <!-- ✅ التعديل 2: active على زر "اليوم" بدلاً من "شهر" -->
         <div class="period-tabs">
-          <button class="period-tab" data-period="today">${tr('reports_today', 'Today')}</button>
+          <button class="period-tab active" data-period="today">${tr('reports_today', 'Today')}</button>
           <button class="period-tab" data-period="week">${tr('reports_week', 'Week')}</button>
-          <button class="period-tab active" data-period="month">${tr('reports_month', 'Month')}</button>
+          <button class="period-tab" data-period="month">${tr('reports_month', 'Month')}</button>
           <button class="period-tab" data-period="year">${tr('reports_year', 'Year')}</button>
           <button class="period-tab" data-period="custom"><i class="fas fa-calendar-alt" style="margin-inline-end:4px;"></i>${tr('reports_custom', 'Custom')}</button>
         </div>
