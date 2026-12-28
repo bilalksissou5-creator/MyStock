@@ -161,8 +161,9 @@ function renderLayout(activePage) {
     { href: '/trash.html', labelKey: 'nav_trash', icon: 'fa-trash-can' },
   ];
 
+  // ✅ التعديل 1: حذف target="content-frame" من الروابط
   const navHTML = navItems.map(item => `
-    <a href="${item.href}" target="content-frame" class="nav-item ${activePage === item.href ? 'active' : ''}">
+    <a href="${item.href}" class="nav-item ${activePage === item.href ? 'active' : ''}">
       <i class="fas ${item.icon}"></i>
       <span data-i18n="${item.labelKey}">${tr(item.labelKey)}</span>
     </a>
@@ -362,9 +363,12 @@ function renderLayout(activePage) {
   // التنقل بين الصفحات (القائمة الجانبية)
   // ============================================
 
+  // ✅ التعديل 2: إضافة e.preventDefault() لمنع السلوك الافتراضي للرابط
   document.querySelectorAll('.nav-item').forEach(link => {
-    link.addEventListener('click', () => {
+    link.addEventListener('click', (e) => {
       if (link.id === 'logout-btn') return;
+
+      e.preventDefault();
 
       const targetUrl = link.getAttribute('href');
       const currentUrl = window.location.pathname + window.location.search;
