@@ -7,8 +7,8 @@
 // ✅ إضافة شريط تحميل تدريجي عند التنقل بين الصفحات
 // ✅ مزامنة سجل التنقل الذكي (History) لدعم زر الرجوع بترتيب
 // ✅ إضافة محرك البحث المحلي الموحد (bindLocalSearch)
-// ✅ [تحديث] دالة تحديث عدّاد الإشعارات + polling
-// ✅ [تحديث] تحديث العدّاد عند التنقل والرجوع
+// ✅ [تصحيح] تحديث العدّاد عبر updateNotifCounter (من core/notifications.js)
+// ✅ [تصحيح] استقبال NOTIFICATION_READ من iframe
 // ============================================
 
 const ALLOWED_PAGES = [
@@ -133,70 +133,27 @@ window.hidePageProgress = function () {
 };
 
 // ============================================
-// ✅ [تحديث] تحديث عدّاد الإشعارات (badge) + polling
+// ✅ [تصحيح] تحديث عدّاد الإشعارات
 // ============================================
-
-window.updateNotificationBadge = async function () {
-  try {
-    if (typeof db === 'undefined') return;
-
-    const { data: { user } } = await db.auth.getUser();
-    if (!user) return;
-
-    const { count, error } = await db
-      .from('notifications')
-      .select('id', { count: 'exact', head: true })
-      .eq('user_id', user.id)
-      .eq('is_read', false);
-
-    if (error) {
-      console.error('updateNotificationBadge error:', error);
-      return;
+// نستخدم updateNotifCounter المعرّفة في js/core/notifications.js
+// (لا نعرّفها هنا لتجنّب التعارض)
+function refreshNotifCounter() {
+  if (typeof window.updateNotifCounter === 'function') {
+    try {
+      window.updateNotifCounter();
+    } catch (e) {
+      console.warn('updateNotifCounter failed:', e);
     }
-
-    const badge = document.getElementById('notif-count');
-    if (badge) {
-      badge.textContent = count;
-      badge.style.display = count > 0 ? '' : 'none';
-    }
-  } catch (e) {
-    console.error('updateNotificationBadge failed:', e);
   }
-};
-
-let __notifPollingInterval = null;
-
-// نعرّف startNotifPolling فقط إذا لم تكن معرّفة في ملف آخر
-if (typeof window.startNotifPolling !== 'function') {
-  window.startNotifPolling = function () {
-    window.updateNotificationBadge();
-
-    if (__notifPollingInterval) return;
-
-    __notifPollingInterval = setInterval(() => {
-      if (window.__stopNotifPolling) return;
-      try {
-        if (window.parent && window.parent !== window && window.parent.__stopNotifPolling) return;
-      } catch (_) {}
-      window.updateNotificationBadge();
-    }, 30000); // كل 30 ثانية
-  };
 }
 
-window.stopNotifPolling = function () {
-  if (__notifPollingInterval) {
-    clearInterval(__notifPollingInterval);
-    __notifPollingInterval = null;
-  }
-};
+// ✅ [تصحيح] استقبل طلب التحديث من iframe (صفحة الإشعارات)
+window.addEventListener('message', (event) => {
+  const data = event.data;
+  if (!data || typeof data !== 'object') return;
 
-// ✅ استمع لحدث تغيير العدّاد القادم من صفحات أخرى (مثل notifications.js)
-window.addEventListener('notifications:count-changed', (e) => {
-  const count = e.detail?.count ?? 0;
-  const badge = document.getElementById('notif-count');
-  if (badge) {
-    badge.textContent = count;
-    badge.style.display = count > 0 ? '' : 'none';
+  if (data.type === 'NOTIFICATION_READ') {
+    refreshNotifCounter();
   }
 });
 
@@ -482,11 +439,11 @@ function renderLayout(activePage) {
     mainIframe.addEventListener('load', () => {
       window.hidePageProgress();
 
-      // ✅ [تحديث] أعد تفعيل polling عند الانتقال لصفحة غير الإشعارات
+      // ✅ [تصحيح] أعد تفعيل polling بعد مغادرة صفحة الإشعارات
       window.__stopNotifPolling = false;
 
-      // ✅ [تحديث] حدّث العدّاد فورًا عند كل تنقل
-      window.updateNotificationBadge();
+      // ✅ [تصحيح] حدّث العدّاد فورًا عند كل تنقل
+      refreshNotifCounter();
       
       try {
         const iframeUrl = new URL(mainIframe.contentWindow.location.href);
@@ -548,10 +505,11 @@ function renderLayout(activePage) {
     const activeLink = document.querySelector(`.nav-item[href="${path}"]`);
     if (activeLink) activeLink.classList.add('active');
 
-    // ✅ [تحديث] حدّث العدّاد عند الرجوع
-    window.updateNotificationBadge();
+    // ✅ [تصحيح] حدّث العدّاد عند الرجوع
+    refreshNotifCounter();
   });
 
+  // ✅ [تصحيح] شغّل polling/Realtime (startNotifPolling معرّفة في core/notifications.js)
   if (typeof startNotifPolling === 'function') {
     startNotifPolling();
   }

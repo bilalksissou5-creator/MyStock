@@ -5,8 +5,9 @@
 // ✅ الضغط المطول لتفعيل التحديد
 // ✅ تعليم الإشعار كمقروء عند فتحه
 // ✅ فتح صفحة تفاصيل العنصر عبر الرابط المحفوظ
-// ✅ تحديث عدّاد الإشعارات (badge) فورًا
-// ✅ التعامل مع bfcache عند الرجوع
+// ✅ [تصحيح] تحديث عدّاد الإشعارات في النافذة الأم
+// ✅ [تصحيح] إيقاف polling في النافذة الأم
+// ✅ [تصحيح] التعامل مع bfcache عند الرجوع
 // ============================================
 
 document.addEventListener('DOMContentLoaded', async () => {
@@ -15,7 +16,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   window.__stopNotifPolling = true;
 
-  // ✅ أوقف polling في النافذة الأم أيضًا (نفس الأصل)
+  // ✅ [تصحيح] أوقف polling في النافذة الأم أيضًا (نفس الأصل)
   try {
     if (window.parent && window.parent !== window) {
       window.parent.__stopNotifPolling = true;
@@ -120,57 +121,30 @@ document.addEventListener('DOMContentLoaded', async () => {
   const scrollContainer = document.querySelector('.main');
 
   // ============================================
-  // ✅ تحديث عدّاد الإشعارات في الواجهة
+  // ✅ [تصحيح] تحديث عدّاد الإشعارات في النافذة الأم
   // ============================================
+  // الصفحة تعمل داخل iframe، و #notif-count موجود في DOM النافذة الأم
+  // (layout.js). لذلك نستدعي window.parent.updateNotifCounter()
+  // (المعرّفة في core/notifications.js) بدلًا من البحث في DOM هنا.
   async function refreshNotificationBadge() {
-    // 1) إن كانت هناك دالة عامة في layout/global.js
-    if (typeof window.updateNotificationBadge === 'function') {
-      try {
-        await window.updateNotificationBadge();
-      } catch (e) {
-        console.warn('updateNotificationBadge failed:', e);
-      }
-    }
-
-    // 2) احسب العدد من قاعدة البيانات (المصدر الحقيقي)
     try {
-      const { count, error } = await db
-        .from('notifications')
-        .select('id', { count: 'exact', head: true })
-        .eq('user_id', user.id)
-        .eq('is_read', false);
-
-      if (error) {
-        console.error('Badge count error:', error);
+      // 1) إن كنا داخل iframe → حدّث العدّاد في النافذة الأم
+      if (window.parent && window.parent !== window) {
+        if (typeof window.parent.updateNotifCounter === 'function') {
+          await window.parent.updateNotifCounter();
+          return;
+        }
+        // احتياطي: postMessage (يستمع له layout.js)
+        window.parent.postMessage({ type: 'NOTIFICATION_READ' }, '*');
         return;
       }
 
-      // ✅ حدّث أي عنصر badge موجود في الصفحة (بما في ذلك #notif-count)
-      const selectors = [
-        '#notif-count',          // ✅ badge في layout.js
-        '.notif-count',          // ✅ احتياطي
-        '#ntf-badge',
-        '.notif-badge',
-        '.notifications-badge',
-        '.notification-badge',
-        '[data-notif-badge]',
-        '[data-notifications-badge]'
-      ];
-
-      const badges = document.querySelectorAll(selectors.join(','));
-
-      badges.forEach(badge => {
-        badge.textContent = count;
-        badge.style.display = count > 0 ? '' : 'none';
-      });
-
-      // 3) أطلق حدثًا عامًا ليستمع له أي مكوّن آخر (مثل الـ navbar)
-      window.dispatchEvent(new CustomEvent('notifications:count-changed', {
-        detail: { count }
-      }));
-
+      // 2) إن فُتحت الصفحة بشكل مستقل (بدون iframe)
+      if (typeof window.updateNotifCounter === 'function') {
+        await window.updateNotifCounter();
+      }
     } catch (e) {
-      console.error('refreshNotificationBadge failed:', e);
+      console.warn('refreshNotificationBadge failed:', e);
     }
   }
 
@@ -178,7 +152,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   await loadNotifications();
 
   // ============================================
-  // ✅ التعامل مع الرجوع من bfcache
+  // ✅ [تصحيح] التعامل مع الرجوع من bfcache
   // ============================================
   window.addEventListener('pageshow', (event) => {
     if (event.persisted) {

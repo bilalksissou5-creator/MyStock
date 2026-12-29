@@ -1,9 +1,13 @@
-
 // ============================================
 // الإشعارات
 // ✅ دعم إشعارات الهاتف مع صور مخصصة (Banner)
 // ✅ ربط الإشعارات بالعناصر عبر entity_type و entity_id
 // ✅ إنشاء روابط التفاصيل تلقائياً
+// ✅ [تصحيح] مستمع realtime لحدث UPDATE (تعليم كمقروء)
+// ✅ [تصحيح] مستمع realtime لحدث DELETE (حذف)
+// ✅ [تصحيح] استخدام getSession بدل getUser (أسرع، بدون API)
+// ✅ [تصحيح] شرط UPDATE أكثر مرونة (يدعم is_read = null)
+// ✅ [تصحيح] تحديث العدّاد عند عودة التبويب للنشاط
 // ============================================
 
 // ============================================
@@ -50,6 +54,19 @@ async function getUnreadCount() {
 
   if (error) return 0;
   return count ?? 0;
+}
+
+// ============================================
+// ✅ [تصحيح] الحصول على معرف المستخدم من الكاش المحلي (أسرع)
+// ============================================
+
+async function getCurrentUserIdFast() {
+  try {
+    const { data: { session } } = await db.auth.getSession();
+    return session?.user?.id || null;
+  } catch (_) {
+    return null;
+  }
 }
 
 // ============================================
@@ -295,6 +312,10 @@ function startNotifPolling() {
   }
 
   notifRealtimeChannel = db.channel('realtime-notifications-' + Date.now())
+
+    // ============================================
+    // ✅ INSERT — إشعار جديد
+    // ============================================
     .on(
       'postgres_changes',
       { event: 'INSERT', schema: 'public', table: 'notifications' },
@@ -343,5 +364,60 @@ function startNotifPolling() {
         }
       }
     )
+
+    // ============================================
+    // ✅ [تصحيح] UPDATE — تعليم كمقروء (فردي أو جماعي)
+    // ============================================
+    .on(
+      'postgres_changes',
+      { event: 'UPDATE', schema: 'public', table: 'notifications' },
+      async (payload) => {
+        try {
+          const userId = await getCurrentUserIdFast();
+
+          if (
+            userId &&
+            payload.new &&
+            payload.new.user_id === userId &&
+            payload.new.is_read === true &&
+            payload.old &&
+            payload.old.is_read !== true
+          ) {
+            updateNotifCounter();
+          }
+        } catch (err) {
+          console.warn('Realtime UPDATE error:', err);
+        }
+      }
+    )
+
+    // ============================================
+    // ✅ [تصحيح] DELETE — حذف إشعار
+    // ============================================
+    .on(
+      'postgres_changes',
+      { event: 'DELETE', schema: 'public', table: 'notifications' },
+      async (payload) => {
+        try {
+          const userId = await getCurrentUserIdFast();
+
+          if (userId && payload.old && payload.old.user_id === userId) {
+            updateNotifCounter();
+          }
+        } catch (err) {
+          console.warn('Realtime DELETE error:', err);
+        }
+      }
+    )
+
     .subscribe();
 }
+
+// ============================================
+// ✅ [تصحيح] تحديث العدّاد عند عودة التبويب للنشاط
+// ============================================
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && !window.__stopNotifPolling) {
+    updateNotifCounter();
+  }
+});
