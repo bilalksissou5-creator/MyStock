@@ -1,4 +1,3 @@
-
 // ============================================
 // صفحة الإشعارات
 // ✅ تحديد متعدد
@@ -6,6 +5,8 @@
 // ✅ الضغط المطول لتفعيل التحديد
 // ✅ تعليم الإشعار كمقروء عند فتحه
 // ✅ فتح صفحة تفاصيل العنصر عبر الرابط المحفوظ
+// ✅ تحديث عدّاد الإشعارات (badge) فورًا
+// ✅ التعامل مع bfcache عند الرجوع
 // ============================================
 
 document.addEventListener('DOMContentLoaded', async () => {
@@ -13,6 +14,13 @@ document.addEventListener('DOMContentLoaded', async () => {
   if (!user) return;
 
   window.__stopNotifPolling = true;
+
+  // ✅ أوقف polling في النافذة الأم أيضًا (نفس الأصل)
+  try {
+    if (window.parent && window.parent !== window) {
+      window.parent.__stopNotifPolling = true;
+    }
+  } catch (_) {}
 
   renderLayout('notifications.html');
   if (window.applyLanguage) window.applyLanguage();
@@ -111,8 +119,73 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   const scrollContainer = document.querySelector('.main');
 
+  // ============================================
+  // ✅ تحديث عدّاد الإشعارات في الواجهة
+  // ============================================
+  async function refreshNotificationBadge() {
+    // 1) إن كانت هناك دالة عامة في layout/global.js
+    if (typeof window.updateNotificationBadge === 'function') {
+      try {
+        await window.updateNotificationBadge();
+      } catch (e) {
+        console.warn('updateNotificationBadge failed:', e);
+      }
+    }
+
+    // 2) احسب العدد من قاعدة البيانات (المصدر الحقيقي)
+    try {
+      const { count, error } = await db
+        .from('notifications')
+        .select('id', { count: 'exact', head: true })
+        .eq('user_id', user.id)
+        .eq('is_read', false);
+
+      if (error) {
+        console.error('Badge count error:', error);
+        return;
+      }
+
+      // ✅ حدّث أي عنصر badge موجود في الصفحة (بما في ذلك #notif-count)
+      const selectors = [
+        '#notif-count',          // ✅ badge في layout.js
+        '.notif-count',          // ✅ احتياطي
+        '#ntf-badge',
+        '.notif-badge',
+        '.notifications-badge',
+        '.notification-badge',
+        '[data-notif-badge]',
+        '[data-notifications-badge]'
+      ];
+
+      const badges = document.querySelectorAll(selectors.join(','));
+
+      badges.forEach(badge => {
+        badge.textContent = count;
+        badge.style.display = count > 0 ? '' : 'none';
+      });
+
+      // 3) أطلق حدثًا عامًا ليستمع له أي مكوّن آخر (مثل الـ navbar)
+      window.dispatchEvent(new CustomEvent('notifications:count-changed', {
+        detail: { count }
+      }));
+
+    } catch (e) {
+      console.error('refreshNotificationBadge failed:', e);
+    }
+  }
+
   await markAllAsSeen();
   await loadNotifications();
+
+  // ============================================
+  // ✅ التعامل مع الرجوع من bfcache
+  // ============================================
+  window.addEventListener('pageshow', (event) => {
+    if (event.persisted) {
+      loadNotifications();
+      refreshNotificationBadge();
+    }
+  });
 
   // ============================================
   // تأثير التمرير
@@ -281,6 +354,9 @@ document.addEventListener('DOMContentLoaded', async () => {
 
       exitSelectionMode();
 
+      // ✅ حدّث العدّاد بعد الحذف
+      await refreshNotificationBadge();
+
       if (currentNotifications.length === 0) {
         document.getElementById('notifications-list').innerHTML = `
           <div class="notifications-empty">
@@ -343,6 +419,9 @@ document.addEventListener('DOMContentLoaded', async () => {
       });
 
       exitSelectionMode();
+
+      // ✅ حدّث العدّاد بعد التعليم الجماعي
+      await refreshNotificationBadge();
 
     } catch (err) {
       alert((tr('prod_detail_err') || 'Error: ') + err.message);
@@ -634,6 +713,9 @@ document.addEventListener('DOMContentLoaded', async () => {
 
           return n;
         });
+
+        // ✅ حدّث العدّاد فورًا قبل التنقل
+        await refreshNotificationBadge();
       }
 
       // استخراج الرابط الآمن

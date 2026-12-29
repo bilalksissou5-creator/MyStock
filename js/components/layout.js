@@ -7,6 +7,8 @@
 // ✅ إضافة شريط تحميل تدريجي عند التنقل بين الصفحات
 // ✅ مزامنة سجل التنقل الذكي (History) لدعم زر الرجوع بترتيب
 // ✅ إضافة محرك البحث المحلي الموحد (bindLocalSearch)
+// ✅ [تحديث] دالة تحديث عدّاد الإشعارات + polling
+// ✅ [تحديث] تحديث العدّاد عند التنقل والرجوع
 // ============================================
 
 const ALLOWED_PAGES = [
@@ -129,6 +131,74 @@ window.hidePageProgress = function () {
     }
   }, 300);
 };
+
+// ============================================
+// ✅ [تحديث] تحديث عدّاد الإشعارات (badge) + polling
+// ============================================
+
+window.updateNotificationBadge = async function () {
+  try {
+    if (typeof db === 'undefined') return;
+
+    const { data: { user } } = await db.auth.getUser();
+    if (!user) return;
+
+    const { count, error } = await db
+      .from('notifications')
+      .select('id', { count: 'exact', head: true })
+      .eq('user_id', user.id)
+      .eq('is_read', false);
+
+    if (error) {
+      console.error('updateNotificationBadge error:', error);
+      return;
+    }
+
+    const badge = document.getElementById('notif-count');
+    if (badge) {
+      badge.textContent = count;
+      badge.style.display = count > 0 ? '' : 'none';
+    }
+  } catch (e) {
+    console.error('updateNotificationBadge failed:', e);
+  }
+};
+
+let __notifPollingInterval = null;
+
+// نعرّف startNotifPolling فقط إذا لم تكن معرّفة في ملف آخر
+if (typeof window.startNotifPolling !== 'function') {
+  window.startNotifPolling = function () {
+    window.updateNotificationBadge();
+
+    if (__notifPollingInterval) return;
+
+    __notifPollingInterval = setInterval(() => {
+      if (window.__stopNotifPolling) return;
+      try {
+        if (window.parent && window.parent !== window && window.parent.__stopNotifPolling) return;
+      } catch (_) {}
+      window.updateNotificationBadge();
+    }, 30000); // كل 30 ثانية
+  };
+}
+
+window.stopNotifPolling = function () {
+  if (__notifPollingInterval) {
+    clearInterval(__notifPollingInterval);
+    __notifPollingInterval = null;
+  }
+};
+
+// ✅ استمع لحدث تغيير العدّاد القادم من صفحات أخرى (مثل notifications.js)
+window.addEventListener('notifications:count-changed', (e) => {
+  const count = e.detail?.count ?? 0;
+  const badge = document.getElementById('notif-count');
+  if (badge) {
+    badge.textContent = count;
+    badge.style.display = count > 0 ? '' : 'none';
+  }
+});
 
 // ============================================
 // الهيكل الرئيسي
@@ -411,6 +481,12 @@ function renderLayout(activePage) {
   if (mainIframe) {
     mainIframe.addEventListener('load', () => {
       window.hidePageProgress();
+
+      // ✅ [تحديث] أعد تفعيل polling عند الانتقال لصفحة غير الإشعارات
+      window.__stopNotifPolling = false;
+
+      // ✅ [تحديث] حدّث العدّاد فورًا عند كل تنقل
+      window.updateNotificationBadge();
       
       try {
         const iframeUrl = new URL(mainIframe.contentWindow.location.href);
@@ -471,6 +547,9 @@ function renderLayout(activePage) {
 
     const activeLink = document.querySelector(`.nav-item[href="${path}"]`);
     if (activeLink) activeLink.classList.add('active');
+
+    // ✅ [تحديث] حدّث العدّاد عند الرجوع
+    window.updateNotificationBadge();
   });
 
   if (typeof startNotifPolling === 'function') {
