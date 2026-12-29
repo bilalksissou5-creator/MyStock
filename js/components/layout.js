@@ -1,14 +1,9 @@
 // ============================================
 // الهيكل المشترك (Header + Sidebar)
-// ✅ إصلاح زر الرجوع للعمل بشكل طبيعي مع الإطار
-// ✅ إضافة زر سلة المحذوفات
-// ✅ إضافة زر التقارير الرئيسية
-// ✅ إخفاء العناصر المحذوفة من البحث الشامل
-// ✅ إضافة شريط تحميل تدريجي عند التنقل بين الصفحات
-// ✅ مزامنة سجل التنقل الذكي (History) لدعم زر الرجوع بترتيب
-// ✅ إضافة محرك البحث المحلي الموحد (bindLocalSearch)
-// ✅ [تصحيح] تحديث العدّاد عبر updateNotifCounter (من core/notifications.js)
-// ✅ [تصحيح] استقبال NOTIFICATION_READ من iframe
+// ✅ [تصحيح] إصلاح Race Condition في iframe load + popstate
+// ✅ [تصحيح] استخدام __parentCurrentLogicalPath لتتبّع المسار المنطقي
+// ✅ [تصحيح] دالة موحّدة navigateIframe لكل التنقلات
+// ✅ [تصحيح] e.preventDefault() لمنع التنقل المزدوج عبر <a target>
 // ============================================
 
 const ALLOWED_PAGES = [
@@ -16,6 +11,45 @@ const ALLOWED_PAGES = [
   'welcome.html', 'register.html', 'register-worker.html', 'index.html',
   'join.html', '',
 ];
+
+// ✅ [تصحيح] المسار المنطقي — يُهيَّأ مرة واحدة عند تحميل layout.js
+// (لا يتأثر بضغطات Back التي يقوم بها المتصفح)
+if (typeof window.__parentCurrentLogicalPath === 'undefined') {
+  window.__parentCurrentLogicalPath =
+    window.location.pathname + window.location.search;
+}
+
+// ============================================
+// ✅ [تصحيح] دالة موحّدة للتنقل داخل الـ iframe
+// ============================================
+// كل التنقلات (نقر القائمة، البحث، popstate، رسائل iframe) تمرّ من هنا
+// لتحديث __parentCurrentLogicalPath قبل بدء تحميل iframe
+window.__navigateIframe = function (path, pushHistory = true) {
+  if (!path) return;
+
+  // 1) حدّث المسار المنطقي أولًا (قبل أي iframe load قد يُطلق)
+  window.__parentCurrentLogicalPath = path;
+
+  // 2) أضف للسجل إن طُلب
+  if (pushHistory) {
+    window.history.pushState({ path }, '', path);
+  }
+
+  // 3) شريط التحميل
+  if (typeof window.showPageProgress === 'function') {
+    window.showPageProgress();
+  }
+
+  // 4) انتقل بالإطار عبر replace (لتجنّب تكرار السجل)
+  const iframe = document.getElementById('main-content');
+  if (!iframe) return;
+
+  try {
+    iframe.contentWindow.location.replace(path);
+  } catch (err) {
+    iframe.src = path;
+  }
+};
 
 // ============================================
 // التحقق من حالة البطاقة والاشتراك
@@ -135,8 +169,7 @@ window.hidePageProgress = function () {
 // ============================================
 // ✅ [تصحيح] تحديث عدّاد الإشعارات
 // ============================================
-// نستخدم updateNotifCounter المعرّفة في js/core/notifications.js
-// (لا نعرّفها هنا لتجنّب التعارض)
+
 function refreshNotifCounter() {
   if (typeof window.updateNotifCounter === 'function') {
     try {
@@ -147,7 +180,6 @@ function refreshNotifCounter() {
   }
 }
 
-// ✅ [تصحيح] استقبل طلب التحديث من iframe (صفحة الإشعارات)
 window.addEventListener('message', (event) => {
   const data = event.data;
   if (!data || typeof data !== 'object') return;
@@ -198,6 +230,9 @@ function renderLayout(activePage) {
 
   const currentPath = window.location.pathname + window.location.search;
 
+  // ✅ [تصحيح] حدّث المسار المنطقي ليطابق currentPath عند كل renderLayout
+  window.__parentCurrentLogicalPath = currentPath;
+
   const layout = `
     <style>
       #page-progress {
@@ -242,26 +277,13 @@ function renderLayout(activePage) {
       }
 
       @keyframes pageProgressMove {
-        0% {
-          transform: translateX(-110%);
-          width: 35%;
-        }
-
-        50% {
-          transform: translateX(100%);
-          width: 45%;
-        }
-
-        100% {
-          transform: translateX(300%);
-          width: 35%;
-        }
+        0% { transform: translateX(-110%); width: 35%; }
+        50% { transform: translateX(100%); width: 45%; }
+        100% { transform: translateX(300%); width: 35%; }
       }
 
       @media (prefers-reduced-motion: reduce) {
-        #page-progress.page-progress-loading span {
-          animation-duration: 2.5s;
-        }
+        #page-progress.page-progress-loading span { animation-duration: 2.5s; }
       }
     </style>
 
@@ -360,9 +382,7 @@ function renderLayout(activePage) {
       bodyEl.classList.add('sidebar-hidden-mobile');
     } else {
       bodyEl.classList.remove('sidebar-hidden-mobile', 'sidebar-closed');
-
       const isMini = localStorage.getItem('sidebar_mini') !== 'false';
-
       if (isMini) bodyEl.classList.add('sidebar-mini');
       else bodyEl.classList.remove('sidebar-mini');
     }
@@ -373,54 +393,43 @@ function renderLayout(activePage) {
   if (toggleBtn) {
     toggleBtn.addEventListener('click', (e) => {
       e.stopPropagation();
-
       if (isMobile()) {
         bodyEl.classList.toggle('sidebar-hidden-mobile');
       } else {
         bodyEl.classList.toggle('sidebar-mini');
-        localStorage.setItem(
-          'sidebar_mini',
-          bodyEl.classList.contains('sidebar-mini')
-        );
+        localStorage.setItem('sidebar_mini', bodyEl.classList.contains('sidebar-mini'));
       }
     });
   }
 
   // ============================================
-  // التنقل بين الصفحات (القائمة الجانبية)
+  // ✅ [تصحيح] التنقل بين الصفحات (القائمة الجانبية)
   // ============================================
 
   document.querySelectorAll('.nav-item').forEach(link => {
-    link.addEventListener('click', () => {
+    link.addEventListener('click', (e) => {
       if (link.id === 'logout-btn') return;
+
+      // ✅ [تصحيح] امنع التنقل الافتراضي لـ <a target="content-frame">
+      // حتى نتحكم بمسار التنقل والسجل بالكامل
+      e.preventDefault();
 
       const targetUrl = link.getAttribute('href');
       const currentUrl = window.location.pathname + window.location.search;
 
-      // تجاهل النقر إذا كنا في نفس الصفحة بالفعل
       if (targetUrl === currentUrl) {
         if (isMobile()) bodyEl.classList.add('sidebar-hidden-mobile');
         return;
       }
 
       if (targetUrl && targetUrl !== '#') {
-        window.showPageProgress();
-        
-        // تحديث السجل الرئيسي للمتصفح
-        window.history.pushState({ path: targetUrl }, '', targetUrl);
-        
-        // تحديث الإطار باستخدام replace لتجنب تكرار السجل داخل الإطار
-        try {
-          mainIframe.contentWindow.location.replace(targetUrl);
-        } catch (err) {
-          mainIframe.src = targetUrl;
-        }
+        // ✅ [تصحيح] استخدم الدالة الموحّدة
+        window.__navigateIframe(targetUrl, true);
       }
 
       document.querySelectorAll('.nav-item').forEach(el => {
         el.classList.remove('active');
       });
-
       link.classList.add('active');
 
       if (isMobile()) {
@@ -433,36 +442,31 @@ function renderLayout(activePage) {
   });
 
   // ============================================
-  // مزامنة سجل التنقل عند تحميل الإطار
+  // ✅ [تصحيح] مزامنة سجل التنقل عند تحميل الإطار
   // ============================================
   if (mainIframe) {
     mainIframe.addEventListener('load', () => {
       window.hidePageProgress();
 
-      // ✅ [تصحيح] أعد تفعيل polling بعد مغادرة صفحة الإشعارات
       window.__stopNotifPolling = false;
-
-      // ✅ [تصحيح] حدّث العدّاد فورًا عند كل تنقل
       refreshNotifCounter();
-      
+
       try {
         const iframeUrl = new URL(mainIframe.contentWindow.location.href);
-        
-        // تجاهل الروابط الخارجية
         if (iframeUrl.origin !== window.location.origin) return;
 
         const iframePath = iframeUrl.pathname + iframeUrl.search;
-        const parentPath = window.location.pathname + window.location.search;
 
-        // حفظ آخر صفحة تمت زيارتها
         localStorage.setItem('mystock_last_visited_page', iframePath);
 
-        // إذا تم التغيير من داخل الإطار (مثل الضغط على منتج)، نضيفه لسجل المتصفح
-        if (iframePath !== parentPath) {
+        // ✅ [تصحيح] قارن مع المسار المنطقي (وليس window.location)
+        // لأن window.location يتغيّر فورًا عند ضغط Back (قبل popstate)
+        if (iframePath !== window.__parentCurrentLogicalPath) {
+          // تنقّل داخلي في iframe (مثل فتح منتج من القائمة)
+          window.__parentCurrentLogicalPath = iframePath;
           window.history.pushState({ path: iframePath }, '', iframePath);
         }
 
-        // تحديث الزر النشط في القائمة
         document.querySelectorAll('.nav-item').forEach(el => el.classList.remove('active'));
         const activeLink = document.querySelector(`.nav-item[href="${iframePath}"]`);
         if (activeLink) activeLink.classList.add('active');
@@ -474,7 +478,7 @@ function renderLayout(activePage) {
   }
 
   // ============================================
-  // دعم زر الرجوع (الرجوع الذكي بترتيب)
+  // ✅ [تصحيح] دعم زر الرجوع (الرجوع الذكي بترتيب)
   // ============================================
   window.addEventListener('popstate', (e) => {
     if (!mainIframe) return;
@@ -483,33 +487,30 @@ function renderLayout(activePage) {
       ? e.state.path
       : (window.location.pathname + window.location.search);
 
-    // إذا كنا بالفعل في هذه الصفحة، لا تفعل شيئاً
-    try {
-      const currentIframePath = mainIframe.contentWindow.location.pathname + mainIframe.contentWindow.location.search;
-      if (currentIframePath === path) return;
-    } catch (err) {}
+    // ✅ [تصحيح] حدّث المسار المنطقي دائمًا
+    window.__parentCurrentLogicalPath = path;
 
-    window.showPageProgress();
-    
-    // تحميل الصفحة السابقة في الإطار باستخدام replace (لتجنب إضافة سجل للإطار)
+    // ✅ [تصحيح] استخدم الدالة الموحّدة بدون pushState (نحن نتحرك في السجل)
     try {
-      mainIframe.contentWindow.location.replace(path);
+      const currentIframePath =
+        mainIframe.contentWindow.location.pathname +
+        mainIframe.contentWindow.location.search;
+      if (currentIframePath !== path) {
+        window.__navigateIframe(path, false);
+      }
     } catch (err) {
-      mainIframe.src = path;
+      window.__navigateIframe(path, false);
     }
 
     document.querySelectorAll('.nav-item').forEach(el => {
       el.classList.remove('active');
     });
-
     const activeLink = document.querySelector(`.nav-item[href="${path}"]`);
     if (activeLink) activeLink.classList.add('active');
 
-    // ✅ [تصحيح] حدّث العدّاد عند الرجوع
     refreshNotifCounter();
   });
 
-  // ✅ [تصحيح] شغّل polling/Realtime (startNotifPolling معرّفة في core/notifications.js)
   if (typeof startNotifPolling === 'function') {
     startNotifPolling();
   }
@@ -576,16 +577,12 @@ async function initGlobalSearch() {
     if (!text) return 0;
     const normText = normArabic(text);
     if (!normText || !normQuery) return 0;
-
     if (normText === normQuery) return 100;
     if (normText.startsWith(normQuery)) return 85;
-
     const words = normText.split(' ');
     if (words.some(w => w === normQuery)) return 80;
     if (words.some(w => w.startsWith(normQuery))) return 70;
-
     if (normText.includes(normQuery)) return 50;
-
     if (/^[a-z0-9]+$/.test(normQuery) && normQuery.length >= 3) {
       if (Math.abs(normText.length - normQuery.length) <= 3) {
         let i = 0;
@@ -624,7 +621,6 @@ async function initGlobalSearch() {
           ${tr('search_recent', 'عمليات البحث الأخيرة')}
         </div>
     `;
-
     h.forEach(q => {
       html += `
         <div class="search-result-item search-history-item" data-query="${escapeHtml(q)}">
@@ -638,7 +634,6 @@ async function initGlobalSearch() {
         </div>
       `;
     });
-
     html += `</div>`;
     dropdown.innerHTML = html;
     dropdown.classList.add('show');
@@ -656,13 +651,10 @@ async function initGlobalSearch() {
     if (!text) return '';
     const esc = escapeHtml(text);
     if (!query) return esc;
-
     const normQ = normArabic(query);
     if (!normQ) return esc;
-
     const origQ = query.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     if (!origQ) return esc;
-
     try {
       return esc.replace(new RegExp(origQ, 'gi'), m =>
         `<mark style="background:#fef08a;color:inherit;padding:0 2px;border-radius:2px;">${m}</mark>`
@@ -674,7 +666,6 @@ async function initGlobalSearch() {
 
   function renderResults(groups) {
     const total = groups.reduce((s, g) => s + g.items.length, 0);
-
     if (total === 0) {
       dropdown.innerHTML = `
         <div class="search-no-results">
@@ -719,24 +710,10 @@ async function initGlobalSearch() {
           saveToHistory(currentQuery);
           hideDropdown();
 
-          const iframe = document.getElementById('main-content');
-          if (iframe) {
-            window.showPageProgress();
-            
-            // تحديث السجل الرئيسي
-            window.history.pushState({ path: url }, '', url);
-            
-            // تحديث الإطار باستخدام replace
-            try {
-              iframe.contentWindow.location.replace(url);
-            } catch (err) {
-              iframe.src = url;
-            }
-          }
+          // ✅ [تصحيح] استخدم الدالة الموحّدة
+          window.__navigateIframe(url, true);
 
-          document.querySelectorAll('.nav-item').forEach(nav => {
-            nav.classList.remove('active');
-          });
+          document.querySelectorAll('.nav-item').forEach(nav => nav.classList.remove('active'));
 
           const bodyEl = document.getElementById('app-body');
           if (bodyEl && !window.matchMedia('(max-width: 768px)').matches) {
@@ -835,7 +812,6 @@ async function initGlobalSearch() {
     try {
       const term = `%${shortQ}%`;
       const { data: products } = await db.from('products').select('id, name, sku, qty').eq('organization_id', orgId).is('deleted_at', null).or(`name.ilike.${term},sku.ilike.${term}`).limit(5);
-
       if (products?.length) {
         existingGroups.push({ title: tr('search_group_products', 'المنتجات') + ` (${tr('search_approx', 'قد تقصد')})`, items: products.map(p => ({ type: 'product', icon: 'fa-box', highlighted: highlight(p.name, originalQuery), subtitle: `${p.sku || '—'} • ${p.qty ?? 0}`, url: `/products/detail.html?id=${p.id}` })) });
       }
@@ -885,19 +861,9 @@ async function initGlobalSearch() {
         if (url) {
           saveToHistory(currentQuery || input.value);
           hideDropdown();
-          
-          const iframe = document.getElementById('main-content');
-          if (iframe) {
-            window.showPageProgress();
-            
-            window.history.pushState({ path: url }, '', url);
-            
-            try {
-              iframe.contentWindow.location.replace(url);
-            } catch (err) {
-              iframe.src = url;
-            }
-          }
+
+          // ✅ [تصحيح] استخدم الدالة الموحّدة
+          window.__navigateIframe(url, true);
 
           document.querySelectorAll('.nav-item').forEach(nav => nav.classList.remove('active'));
           const bodyEl = document.getElementById('app-body');
@@ -923,17 +889,9 @@ window.addEventListener('message', (event) => {
 
   if (data.type === 'PRODUCT_SELECTED' && data.productId) {
     const url = `/products/detail.html?id=${encodeURIComponent(data.productId)}`;
-    const iframe = document.getElementById('main-content');
-    if (iframe) {
-      window.showPageProgress();
-      
-      window.history.pushState({ path: url }, '', url);
-      
-      try {
-        iframe.contentWindow.location.replace(url);
-      } catch (err) {
-        iframe.src = url;
-      }
+    // ✅ [تصحيح] استخدم الدالة الموحّدة
+    if (typeof window.__navigateIframe === 'function') {
+      window.__navigateIframe(url, true);
     }
   }
 });
@@ -1016,8 +974,6 @@ if ('serviceWorker' in navigator) {
 
 // ============================================
 // ✅ محرك البحث المحلي الموحد (Local Search)
-// يُستخدم في كل صفحات القوائم: منتجات، موردون، فواتير، عمال، حركات...
-// السلوك: dropdown + اقتراحات + ملء الحقل بالاسم + الانتقال للصفحة
 // ============================================
 window.bindLocalSearch = function (opts) {
   const {
@@ -1032,7 +988,6 @@ window.bindLocalSearch = function (opts) {
   if (input.dataset.localSearchBound === '1') return;
   input.dataset.localSearchBound = '1';
 
-  // Dropdown
   let dropdown = document.getElementById('lsd-' + inputId);
   if (!dropdown) {
     dropdown = document.createElement('div');
@@ -1079,8 +1034,6 @@ window.bindLocalSearch = function (opts) {
   const navigate = (item) => {
     if (onSelect) { onSelect(item); return; }
     if (!item.url) return;
-
-    // إذا كنا داخل الإطار (صفحة قائمة): نستخدم replace لتجنب تكرار سجل الإطار
     if (window.self !== window.top) {
       try {
         window.location.replace(item.url);
@@ -1135,15 +1088,12 @@ window.bindLocalSearch = function (opts) {
   const doSearch = () => {
     const q = input.value.trim();
     if (!q) { hide(); return; }
-
     const items = (typeof getItems === 'function' ? getItems() : []) || [];
     const ql = q.toLowerCase();
-
     const results = items.filter(item => {
       const haystack = ((item.name || '') + ' ' + (item.subtitle || '')).toLowerCase();
       return haystack.includes(ql);
     }).slice(0, maxResults);
-
     currentResults = results;
     render(results, q);
   };
