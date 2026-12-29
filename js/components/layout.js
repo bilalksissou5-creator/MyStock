@@ -1,9 +1,11 @@
 // ============================================
 // الهيكل المشترك (Header + Sidebar)
-// ✅ [تصحيح] إصلاح Race Condition في iframe load + popstate
-// ✅ [تصحيح] استخدام __parentCurrentLogicalPath لتتبّع المسار المنطقي
-// ✅ [تصحيح] دالة موحّدة navigateIframe لكل التنقلات
-// ✅ [تصحيح] e.preventDefault() لمنع التنقل المزدوج عبر <a target>
+// ✅ [تصحيح جذري] استعادة آخر صفحة عند فتح التطبيق (PWA / تبويب جديد)
+// ✅ [تصحيح جذري] سلوك "مثل Google":
+//    - التنقل داخل iframe عبر location.href (سجل مشترك طبيعي)
+//    - مزامنة URL في parent عبر replaceState (بدون إدخال جديد)
+//    - المتصفح يتولى Back/Forward تلقائيًا مع bfcache (فوري)
+// ✅ [تصحيح] حفظ آخر صفحة عند pagehide كنسخة احتياطية
 // ============================================
 
 const ALLOWED_PAGES = [
@@ -12,44 +14,74 @@ const ALLOWED_PAGES = [
   'join.html', '',
 ];
 
-// ✅ [تصحيح] المسار المنطقي — يُهيَّأ مرة واحدة عند تحميل layout.js
-// (لا يتأثر بضغطات Back التي يقوم بها المتصفح)
-if (typeof window.__parentCurrentLogicalPath === 'undefined') {
-  window.__parentCurrentLogicalPath =
-    window.location.pathname + window.location.search;
-}
+const LAST_VISITED_KEY = 'mystock_last_visited_page';
 
 // ============================================
-// ✅ [تصحيح] دالة موحّدة للتنقل داخل الـ iframe
+// ✅ [تصحيح جذري] التنقل الموحّد داخل iframe
 // ============================================
-// كل التنقلات (نقر القائمة، البحث، popstate، رسائل iframe) تمرّ من هنا
-// لتحديث __parentCurrentLogicalPath قبل بدء تحميل iframe
-window.__navigateIframe = function (path, pushHistory = true) {
+window.__navigateIframe = function (path) {
   if (!path) return;
 
-  // 1) حدّث المسار المنطقي أولًا (قبل أي iframe load قد يُطلق)
-  window.__parentCurrentLogicalPath = path;
-
-  // 2) أضف للسجل إن طُلب
-  if (pushHistory) {
-    window.history.pushState({ path }, '', path);
-  }
-
-  // 3) شريط التحميل
   if (typeof window.showPageProgress === 'function') {
     window.showPageProgress();
   }
 
-  // 4) انتقل بالإطار عبر replace (لتجنّب تكرار السجل)
   const iframe = document.getElementById('main-content');
   if (!iframe) return;
 
   try {
-    iframe.contentWindow.location.replace(path);
+    iframe.contentWindow.location.href = path;
   } catch (err) {
     iframe.src = path;
   }
 };
+
+// ============================================
+// ✅ [تصحيح جذري] هل يجب استعادة آخر صفحة؟
+// ============================================
+function getRestoredPath() {
+  const originalPath = window.location.pathname + window.location.search;
+
+  // 1) اكتشف نوع التنقل
+  let navType = 'navigate';
+  try {
+    const navEntry = performance.getEntriesByType &&
+                     performance.getEntriesByType('navigation')[0];
+    if (navEntry && navEntry.type) navType = navEntry.type;
+  } catch (_) {}
+
+  // 2) نقاط الدخول للتطبيق (يمكن استعادة آخر صفحة عند فتحها)
+  const isEntryPoint =
+    originalPath === '/' ||
+    originalPath === '' ||
+    originalPath === '/index.html' ||
+    originalPath === '/dashboard.html' ||
+    originalPath === '/dashboard';
+
+  if (!isEntryPoint) return null;
+
+  // 3) لا نستعيد عند reload / back_forward
+  if (navType !== 'navigate') return null;
+
+  // 4) اقرأ آخر صفحة
+  let lastVisited = null;
+  try {
+    lastVisited = localStorage.getItem(LAST_VISITED_KEY);
+  } catch (_) {}
+
+  if (!lastVisited) return null;
+  if (lastVisited === originalPath) return null;
+
+  // 5) لا نستعيد صفحات المصادقة / الدفع / الاشتراك
+  const blockedPages = [
+    '/login.html', '/register.html', '/register-worker.html',
+    '/bank-card.html', '/payment.html', '/subscription.html',
+    '/welcome.html', '/join.html'
+  ];
+  if (blockedPages.some(p => lastVisited.startsWith(p))) return null;
+
+  return lastVisited;
+}
 
 // ============================================
 // التحقق من حالة البطاقة والاشتراك
@@ -190,6 +222,66 @@ window.addEventListener('message', (event) => {
 });
 
 // ============================================
+// ✅ [تصحيح جذري] مزامنة URL وواجهة المستخدم من iframe
+// ============================================
+function syncFromIframe() {
+  const mainIframe = document.getElementById('main-content');
+  if (!mainIframe) return;
+
+  try {
+    const iframePath =
+      mainIframe.contentWindow.location.pathname +
+      mainIframe.contentWindow.location.search;
+
+    // 1) مزامنة شريط العنوان بدون إدخال جديد
+    const parentPath = window.location.pathname + window.location.search;
+    if (parentPath !== iframePath) {
+      window.history.replaceState(null, '', iframePath);
+    }
+
+    // 2) إيقاف/تشغيل Realtime polling حسب الصفحة
+    const shouldStop = iframePath.startsWith('/notifications');
+    if (window.__stopNotifPolling !== shouldStop) {
+      window.__stopNotifPolling = shouldStop;
+      if (!shouldStop && typeof window.startNotifPolling === 'function') {
+        window.startNotifPolling();
+      }
+    }
+
+    // 3) تحديث العدّاد
+    refreshNotifCounter();
+
+    // 4) ✅ حفظ آخر صفحة
+    try {
+      localStorage.setItem(LAST_VISITED_KEY, iframePath);
+    } catch (_) {}
+
+    // 5) تحديث الزر النشط في القائمة
+    document.querySelectorAll('.nav-item').forEach(el => el.classList.remove('active'));
+    const activeLink = document.querySelector(`.nav-item[href="${iframePath}"]`);
+    if (activeLink) activeLink.classList.add('active');
+
+  } catch (e) {
+    console.warn('syncFromIframe failed:', e);
+  }
+}
+
+// ============================================
+// ✅ [تصحيح] حفظ آخر صفحة عند إغلاق التطبيق/التبويب
+// ============================================
+window.addEventListener('pagehide', () => {
+  try {
+    const iframe = document.getElementById('main-content');
+    if (iframe && iframe.contentWindow) {
+      const path = iframe.contentWindow.location.pathname + iframe.contentWindow.location.search;
+      if (path && path !== '/') {
+        localStorage.setItem(LAST_VISITED_KEY, path);
+      }
+    }
+  } catch (_) {}
+});
+
+// ============================================
 // الهيكل الرئيسي
 // ============================================
 
@@ -203,6 +295,20 @@ function renderLayout(activePage) {
     }
 
     return;
+  }
+
+  // ✅ [تصحيح جذري] استعادة آخر صفحة عند فتح التطبيق
+  let currentPath = window.location.pathname + window.location.search;
+  const restoredPath = getRestoredPath();
+
+  if (restoredPath) {
+    try {
+      // تحديث URL النافذة الأم ليعكس الصفحة المستعادة
+      window.history.replaceState(null, '', restoredPath);
+      currentPath = restoredPath;
+    } catch (e) {
+      console.warn('Restore last visited failed:', e);
+    }
   }
 
   const tr = (key) => (window.t ? window.t(key) : key);
@@ -228,11 +334,6 @@ function renderLayout(activePage) {
     </a>
   `).join('');
 
-  const currentPath = window.location.pathname + window.location.search;
-
-  // ✅ [تصحيح] حدّث المسار المنطقي ليطابق currentPath عند كل renderLayout
-  window.__parentCurrentLogicalPath = currentPath;
-
   const layout = `
     <style>
       #page-progress {
@@ -257,17 +358,13 @@ function renderLayout(activePage) {
         transform: translateX(-110%);
       }
 
-      #page-progress.page-progress-loading {
-        opacity: 1;
-      }
+      #page-progress.page-progress-loading { opacity: 1; }
 
       #page-progress.page-progress-loading span {
         animation: pageProgressMove 1.2s ease-in-out infinite;
       }
 
-      #page-progress.page-progress-done {
-        opacity: 0;
-      }
+      #page-progress.page-progress-done { opacity: 0; }
 
       #page-progress.page-progress-done span {
         width: 100%;
@@ -403,33 +500,31 @@ function renderLayout(activePage) {
   }
 
   // ============================================
-  // ✅ [تصحيح] التنقل بين الصفحات (القائمة الجانبية)
+  // ✅ [تصحيح جذري] التنقل بين الصفحات (القائمة الجانبية)
   // ============================================
 
   document.querySelectorAll('.nav-item').forEach(link => {
     link.addEventListener('click', (e) => {
       if (link.id === 'logout-btn') return;
 
-      // ✅ [تصحيح] امنع التنقل الافتراضي لـ <a target="content-frame">
-      // حتى نتحكم بمسار التنقل والسجل بالكامل
       e.preventDefault();
 
       const targetUrl = link.getAttribute('href');
-      const currentUrl = window.location.pathname + window.location.search;
+      if (!targetUrl || targetUrl === '#') return;
 
-      if (targetUrl === currentUrl) {
-        if (isMobile()) bodyEl.classList.add('sidebar-hidden-mobile');
-        return;
-      }
+      try {
+        const currentIframePath =
+          mainIframe.contentWindow.location.pathname +
+          mainIframe.contentWindow.location.search;
+        if (currentIframePath === targetUrl) {
+          if (isMobile()) bodyEl.classList.add('sidebar-hidden-mobile');
+          return;
+        }
+      } catch (err) {}
 
-      if (targetUrl && targetUrl !== '#') {
-        // ✅ [تصحيح] استخدم الدالة الموحّدة
-        window.__navigateIframe(targetUrl, true);
-      }
+      window.__navigateIframe(targetUrl);
 
-      document.querySelectorAll('.nav-item').forEach(el => {
-        el.classList.remove('active');
-      });
+      document.querySelectorAll('.nav-item').forEach(el => el.classList.remove('active'));
       link.classList.add('active');
 
       if (isMobile()) {
@@ -442,74 +537,19 @@ function renderLayout(activePage) {
   });
 
   // ============================================
-  // ✅ [تصحيح] مزامنة سجل التنقل عند تحميل الإطار
+  // ✅ [تصحيح جذري] مزامنة URL عند تحميل الإطار
   // ============================================
   if (mainIframe) {
     mainIframe.addEventListener('load', () => {
       window.hidePageProgress();
+      syncFromIframe();
+    });
 
-      window.__stopNotifPolling = false;
-      refreshNotifCounter();
-
-      try {
-        const iframeUrl = new URL(mainIframe.contentWindow.location.href);
-        if (iframeUrl.origin !== window.location.origin) return;
-
-        const iframePath = iframeUrl.pathname + iframeUrl.search;
-
-        localStorage.setItem('mystock_last_visited_page', iframePath);
-
-        // ✅ [تصحيح] قارن مع المسار المنطقي (وليس window.location)
-        // لأن window.location يتغيّر فورًا عند ضغط Back (قبل popstate)
-        if (iframePath !== window.__parentCurrentLogicalPath) {
-          // تنقّل داخلي في iframe (مثل فتح منتج من القائمة)
-          window.__parentCurrentLogicalPath = iframePath;
-          window.history.pushState({ path: iframePath }, '', iframePath);
-        }
-
-        document.querySelectorAll('.nav-item').forEach(el => el.classList.remove('active'));
-        const activeLink = document.querySelector(`.nav-item[href="${iframePath}"]`);
-        if (activeLink) activeLink.classList.add('active');
-
-      } catch (e) {
-        console.warn('History sync failed:', e);
-      }
+    mainIframe.addEventListener('pageshow', () => {
+      window.hidePageProgress();
+      syncFromIframe();
     });
   }
-
-  // ============================================
-  // ✅ [تصحيح] دعم زر الرجوع (الرجوع الذكي بترتيب)
-  // ============================================
-  window.addEventListener('popstate', (e) => {
-    if (!mainIframe) return;
-
-    const path = e.state && e.state.path
-      ? e.state.path
-      : (window.location.pathname + window.location.search);
-
-    // ✅ [تصحيح] حدّث المسار المنطقي دائمًا
-    window.__parentCurrentLogicalPath = path;
-
-    // ✅ [تصحيح] استخدم الدالة الموحّدة بدون pushState (نحن نتحرك في السجل)
-    try {
-      const currentIframePath =
-        mainIframe.contentWindow.location.pathname +
-        mainIframe.contentWindow.location.search;
-      if (currentIframePath !== path) {
-        window.__navigateIframe(path, false);
-      }
-    } catch (err) {
-      window.__navigateIframe(path, false);
-    }
-
-    document.querySelectorAll('.nav-item').forEach(el => {
-      el.classList.remove('active');
-    });
-    const activeLink = document.querySelector(`.nav-item[href="${path}"]`);
-    if (activeLink) activeLink.classList.add('active');
-
-    refreshNotifCounter();
-  });
 
   if (typeof startNotifPolling === 'function') {
     startNotifPolling();
@@ -710,8 +750,7 @@ async function initGlobalSearch() {
           saveToHistory(currentQuery);
           hideDropdown();
 
-          // ✅ [تصحيح] استخدم الدالة الموحّدة
-          window.__navigateIframe(url, true);
+          window.__navigateIframe(url);
 
           document.querySelectorAll('.nav-item').forEach(nav => nav.classList.remove('active'));
 
@@ -862,8 +901,7 @@ async function initGlobalSearch() {
           saveToHistory(currentQuery || input.value);
           hideDropdown();
 
-          // ✅ [تصحيح] استخدم الدالة الموحّدة
-          window.__navigateIframe(url, true);
+          window.__navigateIframe(url);
 
           document.querySelectorAll('.nav-item').forEach(nav => nav.classList.remove('active'));
           const bodyEl = document.getElementById('app-body');
@@ -889,10 +927,7 @@ window.addEventListener('message', (event) => {
 
   if (data.type === 'PRODUCT_SELECTED' && data.productId) {
     const url = `/products/detail.html?id=${encodeURIComponent(data.productId)}`;
-    // ✅ [تصحيح] استخدم الدالة الموحّدة
-    if (typeof window.__navigateIframe === 'function') {
-      window.__navigateIframe(url, true);
-    }
+    window.__navigateIframe(url);
   }
 });
 
@@ -1036,7 +1071,7 @@ window.bindLocalSearch = function (opts) {
     if (!item.url) return;
     if (window.self !== window.top) {
       try {
-        window.location.replace(item.url);
+        window.location.href = item.url;
       } catch (err) {
         window.location.href = item.url;
       }
