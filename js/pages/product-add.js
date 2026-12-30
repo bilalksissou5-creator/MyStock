@@ -10,69 +10,158 @@
 // ✅ الذاكرة المؤقتة (barcode_cache) لتسريع المسح المتكرر
 // ✅ استنتاج بلد الصنع من بادئة الباركود (GS1)
 // ✅ إصلاح: حفظ الكاش لم يعد يكسر عملية الإضافة للسلة
+// ✅ [تحديث] lookupProductByBarcode: v2 مستقر + طلبات متوازية + timeout + logs
 // ============================================
 
 // ============================================
-// ✅ دمج نتائج عدة مصادر باركود
-// 1) Open Facts v3 (يوجه تلقائياً للأغذية/التجميل/المنتجات)
-// 2) UPCitemdb (722 مليون منتج - 100 طلب/يوم/IP)
-// 3) Bluesoft Cosmos (يتطلب مفتاحاً - اختياري)
-// 4) Google Books (ISBN - كتب)
+// ✅ [تحديث] دمج نتائج عدة مصادر باركود
+// 1) Open Food Facts v2 ← الأساسي (مستقر)
+// 2) Open Food Facts v3 ← fallback
+// 3) UPCitemdb (722 مليون منتج - 100 طلب/يوم/IP)
+// 4) Bluesoft Cosmos (يتطلب مفتاحاً - اختياري)
+// 5) Google Books (ISBN - كتب)
+// ⚡ كل الطلبات متوازية (Promise.allSettled) — أسرع
+// ⏱️ timeout 6 ثوانٍ لكل طلب
 // ============================================
 async function lookupProductByBarcode(barcode) {
   const code = String(barcode).trim();
   if (!code) return null;
 
+  console.log('🔍 Searching barcode:', code);
+
+  // fetch مع timeout (6 ثوانٍ)
+  const fetchWithTimeout = async (url, options = {}, ms = 6000) => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), ms);
+    try {
+      return await fetch(url, { ...options, signal: controller.signal });
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
   const results = [];
 
-  // 1) Open Facts v3 (all product types)
-  try {
-    const res = await fetch(
-      `https://world.openfoodfacts.org/api/v3/product/${encodeURIComponent(code)}?product_type=all&fields=product_name,product_name_ar,brands,categories,image_front_url,image_url,quantity`
-    );
-    const json = await res.json();
-    if (json.status === 'success' && json.product) {
-      const p = json.product;
-      results.push({
-        source: 'open-facts',
-        name: p.product_name_ar || p.product_name || '',
-        brand: p.brands || '',
-        category: p.categories ? p.categories.split(',')[0].trim() : '',
-        image: p.image_front_url || p.image_url || '',
-        quantity: p.quantity || ''
-      });
-    }
-  } catch (e) { console.warn('Open Facts v3 error:', e); }
+  // ════════════════════════════════════════════════════════════
+  // كل الطلبات متوازية — أسرع بكثير من التسلسل
+  // ════════════════════════════════════════════════════════════
+  await Promise.allSettled([
 
-  // 2) UPCitemdb
-  try {
-    const res = await fetch(
-      `https://api.upcitemdb.com/prod/trial/lookup?upc=${encodeURIComponent(code)}`
-    );
-    const json = await res.json();
-    if (json.code === 'OK' && Array.isArray(json.items) && json.items.length > 0) {
-      const item = json.items[0];
-      results.push({
-        source: 'upcitemdb',
-        name: item.title || '',
-        brand: item.brand || '',
-        category: item.category || '',
-        image: (item.images && item.images[0]) || '',
-        quantity: item.size || ''
-      });
-    }
-  } catch (e) { console.warn('UPCitemdb error:', e); }
+    // ────────────────────────────────────────────────────────
+    // 1) Open Food Facts v2 ← الأساسي (مستقر منذ سنوات)
+    // ────────────────────────────────────────────────────────
+    (async () => {
+      try {
+        const res = await fetchWithTimeout(
+          `https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(code)}.json`
+        );
+        if (!res.ok) {
+          console.warn('OFF v2 HTTP:', res.status);
+          return;
+        }
+        const json = await res.json();
 
-  // 3) Bluesoft Cosmos (اختياري - يحتاج مفتاح في localStorage)
-  try {
-    const cosmosToken = localStorage.getItem('cosmos_token') || '';
-    if (cosmosToken) {
-      const res = await fetch(
-        `https://api.cosmos.bluesoft.com.br/gtins/${encodeURIComponent(code)}.json`,
-        { headers: { 'X-Cosmos-Token': cosmosToken } }
-      );
-      if (res.ok) {
+        // v2: status === 1 (رقم) عند النجاح
+        if (json.status === 1 && json.product) {
+          const p = json.product;
+          const item = {
+            source: 'openfoodfacts-v2',
+            name: p.product_name_ar || p.product_name || p.product_name_en || '',
+            brand: p.brands || '',
+            category: p.categories ? p.categories.split(',')[0].trim() : '',
+            image: p.image_front_url || p.image_url || '',
+            quantity: p.quantity || ''
+          };
+          console.log('✅ OFF v2:', item);
+          results.push(item);
+        } else {
+          console.log('⚠️ OFF v2: product not found (status:', json.status, ')');
+        }
+      } catch (e) {
+        console.warn('❌ OFF v2 error:', e.message || e);
+      }
+    })(),
+
+    // ────────────────────────────────────────────────────────
+    // 2) Open Food Facts v3 ← fallback (بدون product_type)
+    // ────────────────────────────────────────────────────────
+    (async () => {
+      try {
+        const res = await fetchWithTimeout(
+          `https://world.openfoodfacts.org/api/v3/product/${encodeURIComponent(code)}`
+        );
+        if (!res.ok) return;
+        const json = await res.json();
+
+        if (json.status === 'success' && json.product) {
+          const p = json.product;
+          const item = {
+            source: 'openfoodfacts-v3',
+            name: p.product_name_ar || p.product_name || p.product_name_en || '',
+            brand: p.brands || '',
+            category: Array.isArray(p.categories)
+              ? (p.categories[0] || '')
+              : (p.categories || '').split(',')[0]?.trim() || '',
+            image: p.image_front_url || p.image_url || '',
+            quantity: p.quantity || ''
+          };
+          console.log('✅ OFF v3:', item);
+          results.push(item);
+        }
+      } catch (e) {
+        console.warn('❌ OFF v3 error:', e.message || e);
+      }
+    })(),
+
+    // ────────────────────────────────────────────────────────
+    // 3) UPCitemdb Trial
+    // ────────────────────────────────────────────────────────
+    (async () => {
+      try {
+        const res = await fetchWithTimeout(
+          `https://api.upcitemdb.com/prod/trial/lookup?upc=${encodeURIComponent(code)}`
+        );
+        if (!res.ok) {
+          console.warn('UPCitemdb HTTP:', res.status);
+          return;
+        }
+        const json = await res.json();
+
+        if (json.code === 'OK' && Array.isArray(json.items) && json.items.length) {
+          const item = json.items[0];
+          const result = {
+            source: 'upcitemdb',
+            name: item.title || '',
+            brand: item.brand || '',
+            category: item.category || '',
+            image: (item.images && item.images[0]) || '',
+            quantity: item.size || ''
+          };
+          console.log('✅ UPCitemdb:', result);
+          results.push(result);
+        } else {
+          console.log('⚠️ UPCitemdb:', json.code, json.message || '');
+        }
+      } catch (e) {
+        console.warn('❌ UPCitemdb error:', e.message || e);
+      }
+    })(),
+
+    // ────────────────────────────────────────────────────────
+    // 4) Bluesoft Cosmos (اختياري — يحتاج token)
+    // ────────────────────────────────────────────────────────
+    (async () => {
+      try {
+        const token = localStorage.getItem('cosmos_token') || '';
+        if (!token) return;
+
+        const res = await fetchWithTimeout(
+          `https://api.cosmos.bluesoft.com.br/gtins/${encodeURIComponent(code)}.json`,
+          { headers: { 'X-Cosmos-Token': token } }
+        );
+        if (!res.ok) return;
         const item = await res.json();
+
         results.push({
           source: 'bluesoft',
           name: item.description || '',
@@ -81,43 +170,66 @@ async function lookupProductByBarcode(barcode) {
           image: item.thumbnail || '',
           quantity: item.net_weight ? `${item.net_weight} ${item.net_measure || ''}`.trim() : ''
         });
+        console.log('✅ Bluesoft');
+      } catch (e) {
+        console.warn('❌ Bluesoft error:', e.message || e);
       }
-    }
-  } catch (e) { console.warn('Bluesoft error:', e); }
+    })(),
 
-  // 4) Google Books (ISBN)
-  try {
-    const res = await fetch(
-      `https://www.googleapis.com/books/v1/volumes?q=isbn:${encodeURIComponent(code)}`
-    );
-    const json = await res.json();
-    if (json.totalItems > 0 && json.items?.[0]?.volumeInfo) {
-      const v = json.items[0].volumeInfo;
-      results.push({
-        source: 'google-books',
-        name: v.title || '',
-        brand: v.authors?.join(', ') || '',
-        category: v.categories?.[0] || '',
-        image: v.imageLinks?.thumbnail || '',
-        quantity: ''
-      });
-    }
-  } catch (e) { console.warn('Google Books error:', e); }
+    // ────────────────────────────────────────────────────────
+    // 5) Google Books (ISBN فقط)
+    // ────────────────────────────────────────────────────────
+    (async () => {
+      try {
+        const res = await fetchWithTimeout(
+          `https://www.googleapis.com/books/v1/volumes?q=isbn:${encodeURIComponent(code)}`
+        );
+        if (!res.ok) return;
+        const json = await res.json();
 
-  // ============================================
-  // دمج النتائج: نأخذ أول قيمة غير فارغة لكل حقل
-  // ============================================
-  if (results.length === 0) return null;
+        if (json.totalItems > 0 && json.items?.[0]?.volumeInfo) {
+          const v = json.items[0].volumeInfo;
+          results.push({
+            source: 'google-books',
+            name: v.title || '',
+            brand: v.authors?.join(', ') || '',
+            category: v.categories?.[0] || '',
+            image: v.imageLinks?.thumbnail || '',
+            quantity: ''
+          });
+          console.log('✅ Google Books');
+        }
+      } catch (e) {
+        console.warn('❌ Google Books error:', e.message || e);
+      }
+    })()
+
+  ]);
+
+  // ════════════════════════════════════════════════════════════
+  // دمج: أول قيمة غير فارغة لكل حقل
+  // ════════════════════════════════════════════════════════════
+  if (results.length === 0) {
+    console.log('❌ No results from any API');
+    return null;
+  }
 
   const merged = {
     source: results.map(r => r.source).join('+'),
-    name: results.find(r => r.name)?.name || '',
-    brand: results.find(r => r.brand)?.brand || '',
-    category: results.find(r => r.category)?.category || '',
-    image: results.find(r => r.image)?.image || '',
-    quantity: results.find(r => r.quantity)?.quantity || ''
+    name: results.find(r => r.name?.trim())?.name || '',
+    brand: results.find(r => r.brand?.trim())?.brand || '',
+    category: results.find(r => r.category?.trim())?.category || '',
+    image: results.find(r => r.image?.trim())?.image || '',
+    quantity: results.find(r => r.quantity?.trim())?.quantity || ''
   };
 
+  // ✅ إن لم يُعثر على أي معلومة مفيدة — اعتبرها غير موجودة
+  if (!merged.name && !merged.brand) {
+    console.log('⚠️ Results empty (name + brand both empty)');
+    return null;
+  }
+
+  console.log('🔀 Merged:', merged);
   return merged;
 }
 
