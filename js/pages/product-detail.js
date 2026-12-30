@@ -9,6 +9,11 @@
 // ✅ الحذف المنطقي (نقل العنصر لسلة المحذوفات)
 // ✅ إضافة زر "سجل المنتج" بجانب العنوان في الأعلى
 // ✅ ربط إشعار حذف المنتج بمعرّفه
+// ✅ تعديل إشعارات ثمن البيع:
+//    - تعديل السعر: بدون إشعار
+//    - حذف السعر أو جعله صفراً: بدون إشعار
+//    - تفعيل زر ثمن البيع: إرسال إشعار
+//    - تعطيل زر ثمن البيع: بدون إشعار
 // ============================================
 
 document.addEventListener('DOMContentLoaded', async () => {
@@ -378,58 +383,87 @@ document.addEventListener('DOMContentLoaded', async () => {
   const sellPriceStatus = document.getElementById('sell-price-status');
   const sellPriceInput = document.getElementById('sell-price-input');
 
+  // ============================================
+  // زر تفعيل ثمن البيع
+  // ✅ الإشعار عند التفعيل فقط
+  // ✅ لا إشعار عند التعطيل
+  // ============================================
+
   if (sellPriceToggle && sellPriceStatus) {
     sellPriceToggle.addEventListener('change', async () => {
       const newValue = sellPriceToggle.checked;
+      const oldValue = !newValue;
+
       sellPriceToggle.disabled = true;
 
       try {
-        const { error: updateError } = await db.from('products').update({ sell_price_enabled: newValue }).eq('id', productId);
+        const { error: updateError } = await db
+          .from('products')
+          .update({ sell_price_enabled: newValue })
+          .eq('id', productId);
+
         if (updateError) throw new Error(updateError.message);
 
-        sellPriceStatus.textContent = newValue ? tr('prod_detail_enabled') : tr('prod_detail_disabled');
+        sellPriceStatus.textContent = newValue
+          ? tr('prod_detail_enabled')
+          : tr('prod_detail_disabled');
+
         sellPriceStatus.classList.toggle('on', newValue);
         sellPriceStatus.classList.toggle('off', !newValue);
 
-        if (typeof notifyOrganization === 'function' && profile?.organization_id) {
+        // إرسال الإشعار فقط عندما يتم تفعيل ثمن البيع
+        if (
+          newValue === true &&
+          typeof notifyOrganization === 'function' &&
+          profile?.organization_id
+        ) {
           await notifyOrganization({
             orgId: profile.organization_id,
             title: tr('prod_detail_notif_sell_title'),
-            message: `${profile.full_name || tr('prod_detail_user')} ${newValue ? tr('prod_detail_notif_sell_on') : tr('prod_detail_notif_sell_off')} "${product.name}"`,
+            message: `${profile.full_name || tr('prod_detail_user')} ${tr('prod_detail_notif_sell_on')} "${product.name}"`,
             type: 'info',
             link: `/products/detail.html?id=${productId}`,
             userName: profile.full_name || null,
           });
         }
+
       } catch (err) {
         alert(tr('prod_detail_err') + ' ' + err.message);
-        sellPriceToggle.checked = !newValue;
+        sellPriceToggle.checked = oldValue;
       } finally {
         sellPriceToggle.disabled = false;
       }
     });
   }
 
+  // ============================================
+  // تعديل ثمن البيع
+  // ✅ حفظ السعر تلقائياً
+  // ✅ بدون إرسال أي إشعار عند التعديل
+  // ============================================
+
   let sellPriceSaveTimeout = null;
+
   if (sellPriceInput) {
     sellPriceInput.addEventListener('input', () => {
       clearTimeout(sellPriceSaveTimeout);
+
       sellPriceSaveTimeout = setTimeout(async () => {
         const newPrice = Number(sellPriceInput.value) || 0;
+
         try {
-          const { error: updateError } = await db.from('products').update({ sell_price: newPrice }).eq('id', productId);
+          const { error: updateError } = await db
+            .from('products')
+            .update({ sell_price: newPrice })
+            .eq('id', productId);
+
           if (updateError) throw new Error(updateError.message);
 
-          if (typeof notifyOrganization === 'function' && profile?.organization_id) {
-            await notifyOrganization({
-              orgId: profile.organization_id,
-              title: tr('prod_detail_notif_sell_title'),
-              message: `${profile.full_name || tr('prod_detail_user')} ${tr('prod_detail_notif_sell_edit')} "${product.name}" ${tr('prod_detail_to')} "${newPrice}"`,
-              type: 'info',
-              link: `/products/detail.html?id=${productId}`,
-              userName: profile.full_name || null,
-            });
-          }
+          // تم حذف إرسال الإشعار من هنا عمداً.
+          // تعديل ثمن البيع أو جعله صفراً لا يرسل إشعاراً.
+
+          product.sell_price = newPrice;
+
         } catch (err) {
           console.error('فشل حفظ سعر البيع:', err);
         }
@@ -438,6 +472,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
 
   const deleteBtn = document.getElementById('delete-btn');
+
   if (deleteBtn) {
     deleteBtn.addEventListener('click', async () => {
       if (!confirm(tr('prod_detail_confirm_delete'))) return;
@@ -504,3 +539,4 @@ document.addEventListener('DOMContentLoaded', async () => {
 
 // ============================================
 // نهاية صفحة تفاصيل المنتج
+// ============================================
