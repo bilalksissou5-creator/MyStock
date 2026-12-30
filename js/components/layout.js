@@ -1,3 +1,4 @@
+
 // ============================================
 // الهيكل المشترك (Header + Sidebar)
 // ✅ إصلاح زر الرجوع للعمل بشكل طبيعي مع الإطار
@@ -12,6 +13,7 @@
 //    - مزامنة URL في parent عبر replaceState (بدون إدخال جديد)
 //    - المتصفح يتولى Back/Forward تلقائيًا مع bfcache (فوري)
 // ✅ [تصحيح] حذف ميزة الاستعادة التلقائية (كانت تسبب حلقة لا نهائية)
+// ✅ [جديد] إغلاق Sidebar عند الضغط خارجها على الهاتف
 // ============================================
 
 const ALLOWED_PAGES = [
@@ -396,6 +398,7 @@ function renderLayout(activePage) {
 
   const toggleBtn = document.getElementById('sidebar-toggle');
   const bodyEl = document.getElementById('app-body');
+  const sidebarEl = document.getElementById('app-sidebar');
   const isMobile = () => window.matchMedia('(max-width: 768px)').matches;
 
   const applySidebarState = () => {
@@ -415,6 +418,7 @@ function renderLayout(activePage) {
   if (toggleBtn) {
     toggleBtn.addEventListener('click', (e) => {
       e.stopPropagation();
+
       if (isMobile()) {
         bodyEl.classList.toggle('sidebar-hidden-mobile');
       } else {
@@ -423,6 +427,27 @@ function renderLayout(activePage) {
       }
     });
   }
+
+  // ============================================
+  // ✅ جديد: إغلاق Sidebar عند الضغط خارجها
+  // يعمل على الهاتف فقط
+  // ============================================
+
+  document.addEventListener('pointerdown', (e) => {
+    if (!isMobile()) return;
+
+    // إذا كانت القائمة مغلقة فلا حاجة إلى تنفيذ شيء
+    if (bodyEl.classList.contains('sidebar-hidden-mobile')) return;
+
+    // الضغط داخل القائمة لا يغلقها
+    if (sidebarEl && sidebarEl.contains(e.target)) return;
+
+    // الضغط على زر القائمة لا يغلقها
+    if (toggleBtn && toggleBtn.contains(e.target)) return;
+
+    // الضغط خارج القائمة يؤدي إلى إغلاقها
+    bodyEl.classList.add('sidebar-hidden-mobile');
+  });
 
   // ============================================
   // ✅ التنقل بين الصفحات (القائمة الجانبية)
