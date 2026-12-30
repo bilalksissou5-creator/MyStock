@@ -1,11 +1,17 @@
 // ============================================
 // الهيكل المشترك (Header + Sidebar)
-// ✅ [تصحيح جذري] استعادة آخر صفحة عند فتح التطبيق (PWA / تبويب جديد)
+// ✅ إصلاح زر الرجوع للعمل بشكل طبيعي مع الإطار
+// ✅ إضافة زر سلة المحذوفات
+// ✅ إضافة زر التقارير الرئيسية
+// ✅ إخفاء العناصر المحذوفة من البحث الشامل
+// ✅ إضافة شريط تحميل تدريجي عند التنقل بين الصفحات
+// ✅ مزامنة سجل التنقل الذكي (History) لدعم زر الرجوع بترتيب
+// ✅ إضافة محرك البحث المحلي الموحد (bindLocalSearch)
 // ✅ [تصحيح جذري] سلوك "مثل Google":
 //    - التنقل داخل iframe عبر location.href (سجل مشترك طبيعي)
 //    - مزامنة URL في parent عبر replaceState (بدون إدخال جديد)
 //    - المتصفح يتولى Back/Forward تلقائيًا مع bfcache (فوري)
-// ✅ [تصحيح] حفظ آخر صفحة عند pagehide كنسخة احتياطية
+// ✅ [تصحيح] حذف ميزة الاستعادة التلقائية (كانت تسبب حلقة لا نهائية)
 // ============================================
 
 const ALLOWED_PAGES = [
@@ -14,10 +20,8 @@ const ALLOWED_PAGES = [
   'join.html', '',
 ];
 
-const LAST_VISITED_KEY = 'mystock_last_visited_page';
-
 // ============================================
-// ✅ [تصحيح جذري] التنقل الموحّد داخل iframe
+// ✅ التنقل الموحّد داخل iframe
 // ============================================
 window.__navigateIframe = function (path) {
   if (!path) return;
@@ -35,53 +39,6 @@ window.__navigateIframe = function (path) {
     iframe.src = path;
   }
 };
-
-// ============================================
-// ✅ [تصحيح جذري] هل يجب استعادة آخر صفحة؟
-// ============================================
-function getRestoredPath() {
-  const originalPath = window.location.pathname + window.location.search;
-
-  // 1) اكتشف نوع التنقل
-  let navType = 'navigate';
-  try {
-    const navEntry = performance.getEntriesByType &&
-                     performance.getEntriesByType('navigation')[0];
-    if (navEntry && navEntry.type) navType = navEntry.type;
-  } catch (_) {}
-
-  // 2) نقاط الدخول للتطبيق (يمكن استعادة آخر صفحة عند فتحها)
-  const isEntryPoint =
-    originalPath === '/' ||
-    originalPath === '' ||
-    originalPath === '/index.html' ||
-    originalPath === '/dashboard.html' ||
-    originalPath === '/dashboard';
-
-  if (!isEntryPoint) return null;
-
-  // 3) لا نستعيد عند reload / back_forward
-  if (navType !== 'navigate') return null;
-
-  // 4) اقرأ آخر صفحة
-  let lastVisited = null;
-  try {
-    lastVisited = localStorage.getItem(LAST_VISITED_KEY);
-  } catch (_) {}
-
-  if (!lastVisited) return null;
-  if (lastVisited === originalPath) return null;
-
-  // 5) لا نستعيد صفحات المصادقة / الدفع / الاشتراك
-  const blockedPages = [
-    '/login.html', '/register.html', '/register-worker.html',
-    '/bank-card.html', '/payment.html', '/subscription.html',
-    '/welcome.html', '/join.html'
-  ];
-  if (blockedPages.some(p => lastVisited.startsWith(p))) return null;
-
-  return lastVisited;
-}
 
 // ============================================
 // التحقق من حالة البطاقة والاشتراك
@@ -199,7 +156,7 @@ window.hidePageProgress = function () {
 };
 
 // ============================================
-// ✅ [تصحيح] تحديث عدّاد الإشعارات
+// ✅ تحديث عدّاد الإشعارات
 // ============================================
 
 function refreshNotifCounter() {
@@ -222,7 +179,7 @@ window.addEventListener('message', (event) => {
 });
 
 // ============================================
-// ✅ [تصحيح جذري] مزامنة URL وواجهة المستخدم من iframe
+// ✅ مزامنة URL وواجهة المستخدم من iframe
 // ============================================
 function syncFromIframe() {
   const mainIframe = document.getElementById('main-content');
@@ -251,12 +208,7 @@ function syncFromIframe() {
     // 3) تحديث العدّاد
     refreshNotifCounter();
 
-    // 4) ✅ حفظ آخر صفحة
-    try {
-      localStorage.setItem(LAST_VISITED_KEY, iframePath);
-    } catch (_) {}
-
-    // 5) تحديث الزر النشط في القائمة
+    // 4) تحديث الزر النشط في القائمة
     document.querySelectorAll('.nav-item').forEach(el => el.classList.remove('active'));
     const activeLink = document.querySelector(`.nav-item[href="${iframePath}"]`);
     if (activeLink) activeLink.classList.add('active');
@@ -265,21 +217,6 @@ function syncFromIframe() {
     console.warn('syncFromIframe failed:', e);
   }
 }
-
-// ============================================
-// ✅ [تصحيح] حفظ آخر صفحة عند إغلاق التطبيق/التبويب
-// ============================================
-window.addEventListener('pagehide', () => {
-  try {
-    const iframe = document.getElementById('main-content');
-    if (iframe && iframe.contentWindow) {
-      const path = iframe.contentWindow.location.pathname + iframe.contentWindow.location.search;
-      if (path && path !== '/') {
-        localStorage.setItem(LAST_VISITED_KEY, path);
-      }
-    }
-  } catch (_) {}
-});
 
 // ============================================
 // الهيكل الرئيسي
@@ -295,20 +232,6 @@ function renderLayout(activePage) {
     }
 
     return;
-  }
-
-  // ✅ [تصحيح جذري] استعادة آخر صفحة عند فتح التطبيق
-  let currentPath = window.location.pathname + window.location.search;
-  const restoredPath = getRestoredPath();
-
-  if (restoredPath) {
-    try {
-      // تحديث URL النافذة الأم ليعكس الصفحة المستعادة
-      window.history.replaceState(null, '', restoredPath);
-      currentPath = restoredPath;
-    } catch (e) {
-      console.warn('Restore last visited failed:', e);
-    }
   }
 
   const tr = (key) => (window.t ? window.t(key) : key);
@@ -333,6 +256,8 @@ function renderLayout(activePage) {
       <span data-i18n="${item.labelKey}">${tr(item.labelKey)}</span>
     </a>
   `).join('');
+
+  const currentPath = window.location.pathname + window.location.search;
 
   const layout = `
     <style>
@@ -500,7 +425,7 @@ function renderLayout(activePage) {
   }
 
   // ============================================
-  // ✅ [تصحيح جذري] التنقل بين الصفحات (القائمة الجانبية)
+  // ✅ التنقل بين الصفحات (القائمة الجانبية)
   // ============================================
 
   document.querySelectorAll('.nav-item').forEach(link => {
@@ -537,7 +462,7 @@ function renderLayout(activePage) {
   });
 
   // ============================================
-  // ✅ [تصحيح جذري] مزامنة URL عند تحميل الإطار
+  // ✅ مزامنة URL عند تحميل الإطار
   // ============================================
   if (mainIframe) {
     mainIframe.addEventListener('load', () => {
