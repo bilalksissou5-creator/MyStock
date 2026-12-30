@@ -8,7 +8,7 @@
 // ✅ مزامنة سجل التنقل الذكي (History) لدعم زر الرجوع بترتيب
 // ✅ إضافة محرك البحث المحلي الموحد (bindLocalSearch)
 // ✅ سلوك "مثل Google": location.href + replaceState + bfcache
-// ✅ [جديد] إغلاق السايدبار عند النقر خارجه (الهاتف فقط) عبر Backdrop
+// ✅ [جديد] إغلاق السايدبار عند النقر خارجه (الهاتف فقط)
 // ============================================
 
 const ALLOWED_PAGES = [
@@ -300,26 +300,6 @@ function renderLayout(activePage) {
       @media (prefers-reduced-motion: reduce) {
         #page-progress.page-progress-loading span { animation-duration: 2.5s; }
       }
-
-      /* ✅ [جديد] Backdrop لإغلاق السايدبار عند النقر خارجه (الهاتف فقط) */
-      .sidebar-backdrop {
-        display: none;
-        position: fixed;
-        top: 0;
-        left: 0;
-        right: 0;
-        bottom: 0;
-        background: rgba(0, 0, 0, 0.45);
-        z-index: 40;
-        -webkit-tap-highlight-color: transparent;
-        cursor: pointer;
-      }
-
-      @media (max-width: 768px) {
-        .body:not(.sidebar-hidden-mobile) .sidebar-backdrop {
-          display: block;
-        }
-      }
     </style>
 
     <div id="page-progress" class="page-progress-loading">
@@ -370,9 +350,6 @@ function renderLayout(activePage) {
         </div>
       </aside>
 
-      <!-- ✅ [جديد] Backdrop لإغلاق السايدبار عند النقر خارجه -->
-      <div class="sidebar-backdrop" id="sidebar-backdrop"></div>
-
       <iframe
         class="main-iframe"
         id="main-content"
@@ -388,21 +365,6 @@ function renderLayout(activePage) {
   if (window.applyLanguage) window.applyLanguage();
 
   const mainIframe = document.getElementById('main-content');
-
-  // ============================================
-  // ✅ [جديد] اضبط z-index للـ backdrop ليكون أسفل السايدبار
-  // ============================================
-  // نستخدم z-index السايدبار الفعلي - 1 لضمان أن الـ backdrop دائماً
-  // فوق الـ iframe والهيدر (ليستقبل النقرات)، وأسفل السايدبار (ليبقى قابلاً للنقر).
-  requestAnimationFrame(() => {
-    const sidebarEl = document.getElementById('app-sidebar');
-    const backdropEl = document.getElementById('sidebar-backdrop');
-    if (!sidebarEl || !backdropEl) return;
-
-    const sidebarZ = parseInt(getComputedStyle(sidebarEl).zIndex, 10);
-    backdropEl.style.zIndex =
-      (!isNaN(sidebarZ) && sidebarZ > 0) ? (sidebarZ - 1) : 40;
-  });
 
   // ============================================
   // تسجيل الخروج
@@ -456,15 +418,48 @@ function renderLayout(activePage) {
   }
 
   // ============================================
-  // ✅ [جديد] إغلاق السايدبار عند النقر على الـ backdrop (الهاتف فقط)
+  // ✅ [جديد] إغلاق السايدبار عند النقر خارجه (الهاتف فقط)
   // ============================================
-  const backdropEl = document.getElementById('sidebar-backdrop');
-  if (backdropEl) {
-    backdropEl.addEventListener('click', () => {
-      if (isMobile()) {
+  // نستمع لـ pointerdown (يعمل للمس والماوس معًا) في:
+  //  1) document النافذة الأم — يلتقط الهيدر والمساحات الفارغة والـ toggle
+  //  2) document الخاص بالـ iframe — يلتقط النقرات داخل المحتوى الرئيسي
+  // الشرط: الهاتف فقط + السايدبار مفتوح + النقرة ليست داخل السايدبار ولا على الـ toggle
+
+  function handleOutsidePointer(e) {
+    if (!isMobile()) return;
+    if (!bodyEl) return;
+    if (bodyEl.classList.contains('sidebar-hidden-mobile')) return;
+
+    const target = e.target;
+    if (target && target.closest) {
+      if (target.closest('#app-sidebar')) return;
+      if (target.closest('#sidebar-toggle')) return;
+    }
+
+    bodyEl.classList.add('sidebar-hidden-mobile');
+  }
+
+  // النقرات في النافذة الأم (الهيدر، الفراغ، إلخ)
+  document.addEventListener('pointerdown', handleOutsidePointer);
+
+  // النقرات داخل iframe (المحتوى الرئيسي)
+  function attachIframeOutsideListener() {
+    if (!mainIframe) return;
+    try {
+      const iframeDoc = mainIframe.contentDocument;
+      if (!iframeDoc) return;
+      if (iframeDoc.__sidebarOutsideBound) return;
+      iframeDoc.__sidebarOutsideBound = true;
+
+      iframeDoc.addEventListener('pointerdown', () => {
+        if (!isMobile()) return;
+        if (!bodyEl) return;
+        if (bodyEl.classList.contains('sidebar-hidden-mobile')) return;
         bodyEl.classList.add('sidebar-hidden-mobile');
-      }
-    });
+      });
+    } catch (err) {
+      // iframe عبر أصل مختلف — تجاهل
+    }
   }
 
   // ============================================
@@ -511,6 +506,7 @@ function renderLayout(activePage) {
     mainIframe.addEventListener('load', () => {
       window.hidePageProgress();
       syncFromIframe();
+      attachIframeOutsideListener();  // ✅ [جديد] اربط مستمع النقر للـ iframe الجديد
     });
 
     mainIframe.addEventListener('pageshow', () => {
