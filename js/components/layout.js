@@ -7,11 +7,9 @@
 // ✅ إضافة شريط تحميل تدريجي عند التنقل بين الصفحات
 // ✅ مزامنة سجل التنقل الذكي (History) لدعم زر الرجوع بترتيب
 // ✅ إضافة محرك البحث المحلي الموحد (bindLocalSearch)
-// ✅ [تصحيح جذري] سلوك "مثل Google":
-//    - التنقل داخل iframe عبر location.href (سجل مشترك طبيعي)
-//    - مزامنة URL في parent عبر replaceState (بدون إدخال جديد)
-//    - المتصفح يتولى Back/Forward تلقائيًا مع bfcache (فوري)
-// ✅ [تصحيح] حذف ميزة الاستعادة التلقائية (كانت تسبب حلقة لا نهائية)
+// ✅ تصحيح جذري لسلوك التنقل مثل Google
+// ✅ حذف ميزة الاستعادة التلقائية
+// ✅ إضافة إغلاق Sidebar عند الضغط خارجها على الهاتف فقط
 // ============================================
 
 const ALLOWED_PAGES = [
@@ -21,8 +19,9 @@ const ALLOWED_PAGES = [
 ];
 
 // ============================================
-// ✅ التنقل الموحّد داخل iframe
+// التنقل الموحّد داخل iframe
 // ============================================
+
 window.__navigateIframe = function (path) {
   if (!path) return;
 
@@ -156,7 +155,7 @@ window.hidePageProgress = function () {
 };
 
 // ============================================
-// ✅ تحديث عدّاد الإشعارات
+// تحديث عدّاد الإشعارات
 // ============================================
 
 function refreshNotifCounter() {
@@ -179,8 +178,9 @@ window.addEventListener('message', (event) => {
 });
 
 // ============================================
-// ✅ مزامنة URL وواجهة المستخدم من iframe
+// مزامنة URL وواجهة المستخدم من iframe
 // ============================================
+
 function syncFromIframe() {
   const mainIframe = document.getElementById('main-content');
   if (!mainIframe) return;
@@ -190,13 +190,11 @@ function syncFromIframe() {
       mainIframe.contentWindow.location.pathname +
       mainIframe.contentWindow.location.search;
 
-    // 1) مزامنة شريط العنوان بدون إدخال جديد
     const parentPath = window.location.pathname + window.location.search;
     if (parentPath !== iframePath) {
       window.history.replaceState(null, '', iframePath);
     }
 
-    // 2) إيقاف/تشغيل Realtime polling حسب الصفحة
     const shouldStop = iframePath.startsWith('/notifications');
     if (window.__stopNotifPolling !== shouldStop) {
       window.__stopNotifPolling = shouldStop;
@@ -205,10 +203,8 @@ function syncFromIframe() {
       }
     }
 
-    // 3) تحديث العدّاد
     refreshNotifCounter();
 
-    // 4) تحديث الزر النشط في القائمة
     document.querySelectorAll('.nav-item').forEach(el => el.classList.remove('active'));
     const activeLink = document.querySelector(`.nav-item[href="${iframePath}"]`);
     if (activeLink) activeLink.classList.add('active');
@@ -283,13 +279,17 @@ function renderLayout(activePage) {
         transform: translateX(-110%);
       }
 
-      #page-progress.page-progress-loading { opacity: 1; }
+      #page-progress.page-progress-loading {
+        opacity: 1;
+      }
 
       #page-progress.page-progress-loading span {
         animation: pageProgressMove 1.2s ease-in-out infinite;
       }
 
-      #page-progress.page-progress-done { opacity: 0; }
+      #page-progress.page-progress-done {
+        opacity: 0;
+      }
 
       #page-progress.page-progress-done span {
         width: 100%;
@@ -305,7 +305,32 @@ function renderLayout(activePage) {
       }
 
       @media (prefers-reduced-motion: reduce) {
-        #page-progress.page-progress-loading span { animation-duration: 2.5s; }
+        #page-progress.page-progress-loading span {
+          animation-duration: 2.5s;
+        }
+      }
+
+      /* إغلاق Sidebar بالضغط خارجها على الهاتف فقط */
+      #sidebar-overlay {
+        display: none;
+      }
+
+      @media (max-width: 768px) {
+        #sidebar-overlay {
+          display: none;
+          position: fixed;
+          inset: 0;
+          background: rgba(0, 0, 0, 0.4);
+          z-index: 999;
+        }
+
+        #app-body:not(.sidebar-hidden-mobile) #sidebar-overlay {
+          display: block;
+        }
+
+        #app-sidebar {
+          z-index: 1000;
+        }
       }
     </style>
 
@@ -339,6 +364,8 @@ function renderLayout(activePage) {
     </header>
 
     <div class="body" id="app-body">
+      <div id="sidebar-overlay"></div>
+
       <aside class="sidebar" id="app-sidebar">
         <nav class="nav">
           ${navHTML}
@@ -425,7 +452,22 @@ function renderLayout(activePage) {
   }
 
   // ============================================
-  // ✅ التنقل بين الصفحات (القائمة الجانبية)
+  // إغلاق Sidebar عند الضغط خارجها على الهاتف
+  // لا يغيّر سلوك زر القائمة أو روابط التنقل
+  // ============================================
+
+  const sidebarOverlay = document.getElementById('sidebar-overlay');
+
+  if (sidebarOverlay) {
+    sidebarOverlay.addEventListener('click', () => {
+      if (isMobile()) {
+        bodyEl.classList.add('sidebar-hidden-mobile');
+      }
+    });
+  }
+
+  // ============================================
+  // التنقل بين الصفحات (القائمة الجانبية)
   // ============================================
 
   document.querySelectorAll('.nav-item').forEach(link => {
@@ -441,6 +483,7 @@ function renderLayout(activePage) {
         const currentIframePath =
           mainIframe.contentWindow.location.pathname +
           mainIframe.contentWindow.location.search;
+
         if (currentIframePath === targetUrl) {
           if (isMobile()) bodyEl.classList.add('sidebar-hidden-mobile');
           return;
@@ -462,8 +505,9 @@ function renderLayout(activePage) {
   });
 
   // ============================================
-  // ✅ مزامنة URL عند تحميل الإطار
+  // مزامنة URL عند تحميل الإطار
   // ============================================
+
   if (mainIframe) {
     mainIframe.addEventListener('load', () => {
       window.hidePageProgress();
@@ -530,7 +574,7 @@ async function initGlobalSearch() {
       .replace(/</g, '&lt;')
       .replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;')
-      .replace(/'/g, '&#39;');
+      .replace(/'/g, '&#039;');
   };
 
   const hideDropdown = () => {
@@ -544,10 +588,12 @@ async function initGlobalSearch() {
     if (!normText || !normQuery) return 0;
     if (normText === normQuery) return 100;
     if (normText.startsWith(normQuery)) return 85;
+
     const words = normText.split(' ');
     if (words.some(w => w === normQuery)) return 80;
     if (words.some(w => w.startsWith(normQuery))) return 70;
     if (normText.includes(normQuery)) return 50;
+
     if (/^[a-z0-9]+$/.test(normQuery) && normQuery.length >= 3) {
       if (Math.abs(normText.length - normQuery.length) <= 3) {
         let i = 0;
@@ -557,6 +603,7 @@ async function initGlobalSearch() {
         }
       }
     }
+
     return 0;
   }
 
@@ -564,12 +611,17 @@ async function initGlobalSearch() {
   const MAX_HISTORY = 5;
 
   function getHistory() {
-    try { return JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]'); } catch (e) { return []; }
+    try {
+      return JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]');
+    } catch (e) {
+      return [];
+    }
   }
 
   function saveToHistory(query) {
     const q = query.trim();
     if (q.length < 2) return;
+
     let h = getHistory().filter(x => normArabic(x) !== normArabic(q));
     h.unshift(q);
     h = h.slice(0, MAX_HISTORY);
@@ -586,6 +638,7 @@ async function initGlobalSearch() {
           ${tr('search_recent', 'عمليات البحث الأخيرة')}
         </div>
     `;
+
     h.forEach(q => {
       html += `
         <div class="search-result-item search-history-item" data-query="${escapeHtml(q)}">
@@ -599,6 +652,7 @@ async function initGlobalSearch() {
         </div>
       `;
     });
+
     html += `</div>`;
     dropdown.innerHTML = html;
     dropdown.classList.add('show');
@@ -616,10 +670,13 @@ async function initGlobalSearch() {
     if (!text) return '';
     const esc = escapeHtml(text);
     if (!query) return esc;
+
     const normQ = normArabic(query);
     if (!normQ) return esc;
+
     const origQ = query.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     if (!origQ) return esc;
+
     try {
       return esc.replace(new RegExp(origQ, 'gi'), m =>
         `<mark style="background:#fef08a;color:inherit;padding:0 2px;border-radius:2px;">${m}</mark>`
@@ -631,6 +688,7 @@ async function initGlobalSearch() {
 
   function renderResults(groups) {
     const total = groups.reduce((s, g) => s + g.items.length, 0);
+
     if (total === 0) {
       dropdown.innerHTML = `
         <div class="search-no-results">
@@ -643,9 +701,12 @@ async function initGlobalSearch() {
     }
 
     let html = '';
+
     groups.forEach(g => {
       if (!g.items.length) return;
+
       html += `<div class="search-result-group"><div class="search-result-group-title">${g.title}</div>`;
+
       g.items.forEach(item => {
         html += `
           <a href="${escapeHtml(item.url)}" target="content-frame" class="search-result-item" style="text-decoration:none;color:inherit;">
@@ -659,6 +720,7 @@ async function initGlobalSearch() {
           </a>
         `;
       });
+
       html += `</div>`;
     });
 
@@ -694,7 +756,10 @@ async function initGlobalSearch() {
   async function performSearch(query) {
     const q = query.trim();
     const normQ = normArabic(q);
-    if (normQ.length < 1) { hideDropdown(); return; }
+    if (normQ.length < 1) {
+      hideDropdown();
+      return;
+    }
 
     currentQuery = q;
     dropdown.innerHTML = `<div class="search-loading"><i class="fas fa-spinner fa-spin"></i></div>`;
@@ -704,61 +769,208 @@ async function initGlobalSearch() {
       const { data: { user: authUser } } = await db.auth.getUser();
       if (!authUser) return;
 
-      const { data: profile } = await db.from('profiles').select('organization_id, role').eq('id', authUser.id).single();
+      const { data: profile } = await db.from('profiles')
+        .select('organization_id, role')
+        .eq('id', authUser.id)
+        .single();
+
       if (!profile?.organization_id) return;
 
       const orgId = profile.organization_id;
       const canSeeWorkers = profile.role === 'admin' || profile.role === 'deputy';
 
       const safeQ = q.replace(/[%_,()]/g, '').trim();
-      if (!safeQ) { hideDropdown(); return; }
+      if (!safeQ) {
+        hideDropdown();
+        return;
+      }
 
       const term = `%${safeQ}%`;
       const isNumericQuery = /^\d{4,}$/.test(safeQ);
 
-      const [productsRes, suppliersRes, invoicesRes, receiptsRes, workersRes, barcodesRes] = await Promise.all([
-        db.from('products').select('id, name, sku, qty, category, price').eq('organization_id', orgId).is('deleted_at', null).or(`name.ilike.${term},sku.ilike.${term},category.ilike.${term}`).limit(15),
-        db.from('suppliers').select('id, name, specialty, phone').eq('organization_id', orgId).is('deleted_at', null).or(`name.ilike.${term},specialty.ilike.${term},phone.ilike.${term}`).limit(10),
-        db.from('invoices').select('id, invoice_number, created_at').eq('organization_id', orgId).ilike('invoice_number', term).limit(10),
-        db.from('receipts').select('id, receipt_number, created_at').eq('organization_id', orgId).ilike('receipt_number', term).limit(10),
-        canSeeWorkers ? db.from('profiles').select('id, full_name, role, phone').eq('organization_id', orgId).or(`full_name.ilike.${term},phone.ilike.${term}`).limit(10) : Promise.resolve({ data: [] }),
-        isNumericQuery ? db.from('product_barcodes').select('product_id, barcode').eq('organization_id', orgId).ilike('barcode', term).limit(10) : Promise.resolve({ data: [] })
+      const [
+        productsRes,
+        suppliersRes,
+        invoicesRes,
+        receiptsRes,
+        workersRes,
+        barcodesRes
+      ] = await Promise.all([
+        db.from('products')
+          .select('id, name, sku, qty, category, price')
+          .eq('organization_id', orgId)
+          .is('deleted_at', null)
+          .or(`name.ilike.${term},sku.ilike.${term},category.ilike.${term}`)
+          .limit(15),
+
+        db.from('suppliers')
+          .select('id, name, specialty, phone')
+          .eq('organization_id', orgId)
+          .is('deleted_at', null)
+          .or(`name.ilike.${term},specialty.ilike.${term},phone.ilike.${term}`)
+          .limit(10),
+
+        db.from('invoices')
+          .select('id, invoice_number, created_at')
+          .eq('organization_id', orgId)
+          .ilike('invoice_number', term)
+          .limit(10),
+
+        db.from('receipts')
+          .select('id, receipt_number, created_at')
+          .eq('organization_id', orgId)
+          .ilike('receipt_number', term)
+          .limit(10),
+
+        canSeeWorkers
+          ? db.from('profiles')
+            .select('id, full_name, role, phone')
+            .eq('organization_id', orgId)
+            .or(`full_name.ilike.${term},phone.ilike.${term}`)
+            .limit(10)
+          : Promise.resolve({ data: [] }),
+
+        isNumericQuery
+          ? db.from('product_barcodes')
+            .select('product_id, barcode')
+            .eq('organization_id', orgId)
+            .ilike('barcode', term)
+            .limit(10)
+          : Promise.resolve({ data: [] })
       ]);
 
       const productMap = new Map();
-      (productsRes.data || []).forEach(p => { productMap.set(p.id, { ...p, _scores: [] }); });
 
-      const missingIds = (barcodesRes.data || []).map(b => b.product_id).filter(id => !productMap.has(id));
+      (productsRes.data || []).forEach(p => {
+        productMap.set(p.id, { ...p, _scores: [] });
+      });
+
+      const missingIds = (barcodesRes.data || [])
+        .map(b => b.product_id)
+        .filter(id => !productMap.has(id));
+
       if (missingIds.length > 0) {
-        const { data: extraProducts } = await db.from('products').select('id, name, sku, qty, category, price').is('deleted_at', null).in('id', missingIds);
-        (extraProducts || []).forEach(p => { productMap.set(p.id, { ...p, _scores: [], _viaBarcode: true }); });
+        const { data: extraProducts } = await db.from('products')
+          .select('id, name, sku, qty, category, price')
+          .is('deleted_at', null)
+          .in('id', missingIds);
+
+        (extraProducts || []).forEach(p => {
+          productMap.set(p.id, { ...p, _scores: [], _viaBarcode: true });
+        });
       }
 
       const scoredProducts = [];
+
       for (const p of productMap.values()) {
-        const scores = [ scoreMatch(normQ, p.name) * 1.0, scoreMatch(normQ, p.sku) * 0.9, scoreMatch(normQ, p.category || '') * 0.6 ];
-        if (p._viaBarcode) scores.push(scoreMatch(normQ, (barcodesRes.data || []).find(b => b.product_id === p.id)?.barcode || '') * 0.9);
+        const scores = [
+          scoreMatch(normQ, p.name) * 1.0,
+          scoreMatch(normQ, p.sku) * 0.9,
+          scoreMatch(normQ, p.category || '') * 0.6
+        ];
+
+        if (p._viaBarcode) {
+          scores.push(
+            scoreMatch(
+              normQ,
+              (barcodesRes.data || []).find(b => b.product_id === p.id)?.barcode || ''
+            ) * 0.9
+          );
+        }
+
         const best = Math.max(...scores);
         if (best > 0) scoredProducts.push({ ...p, score: best });
       }
+
       scoredProducts.sort((a, b) => b.score - a.score);
       const topProducts = scoredProducts.slice(0, 5);
 
-      const scoredSuppliers = (suppliersRes.data || []).map(s => ({
-        ...s,
-        score: Math.max( scoreMatch(normQ, s.name) * 1.0, scoreMatch(normQ, s.specialty || '') * 0.6, scoreMatch(normQ, s.phone || '') * 0.7 )
-      })).filter(s => s.score > 0).sort((a, b) => b.score - a.score).slice(0, 3);
+      const scoredSuppliers = (suppliersRes.data || [])
+        .map(s => ({
+          ...s,
+          score: Math.max(
+            scoreMatch(normQ, s.name) * 1.0,
+            scoreMatch(normQ, s.specialty || '') * 0.6,
+            scoreMatch(normQ, s.phone || '') * 0.7
+          )
+        }))
+        .filter(s => s.score > 0)
+        .sort((a, b) => b.score - a.score)
+        .slice(0, 3);
 
       const topInvoices = (invoicesRes.data || []).slice(0, 3);
       const topReceipts = (receiptsRes.data || []).slice(0, 3);
       const topWorkers = (workersRes.data || []).slice(0, 3);
       const groups = [];
 
-      if (topProducts.length) groups.push({ title: tr('search_group_products', 'المنتجات'), items: topProducts.map(p => ({ type: 'product', icon: 'fa-box', highlighted: highlight(p.name, q), subtitle: `${p.sku || '—'} • ${p.qty ?? 0}`, url: `/products/detail.html?id=${p.id}` })) });
-      if (scoredSuppliers.length) groups.push({ title: tr('search_group_suppliers', 'الموردون'), items: scoredSuppliers.map(s => ({ type: 'supplier', icon: 'fa-truck', highlighted: highlight(s.name, q), subtitle: s.specialty || s.phone || '', url: `/suppliers/detail.html?id=${s.id}` })) });
-      if (topInvoices.length) groups.push({ title: tr('search_group_invoices', 'الفواتير'), items: topInvoices.map(inv => ({ type: 'invoice', icon: 'fa-file-invoice', highlighted: highlight(inv.invoice_number, q), subtitle: new Date(inv.created_at).toLocaleDateString(), url: `/invoice.html?id=${encodeURIComponent(inv.invoice_number)}` })) });
-      if (topReceipts.length) groups.push({ title: tr('search_group_receipts', 'الإيصالات'), items: topReceipts.map(r => ({ type: 'receipt', icon: 'fa-receipt', highlighted: highlight(r.receipt_number, q), subtitle: new Date(r.created_at).toLocaleDateString(), url: `/receipt.html?id=${r.id}` })) });
-      if (topWorkers.length) groups.push({ title: tr('search_group_workers', 'العمال'), items: topWorkers.map(w => ({ type: 'worker', icon: 'fa-user', highlighted: highlight(w.full_name, q), subtitle: (w.role === 'admin' ? tr('mp_role_admin', 'مدير') : tr('wk_role_worker', 'عامل')) + (w.phone ? ` • ${w.phone}` : ''), url: `/member-profile.html?id=${w.id}` })) });
+      if (topProducts.length) {
+        groups.push({
+          title: tr('search_group_products', 'المنتجات'),
+          items: topProducts.map(p => ({
+            type: 'product',
+            icon: 'fa-box',
+            highlighted: highlight(p.name, q),
+            subtitle: `${p.sku || '—'} • ${p.qty ?? 0}`,
+            url: `/products/detail.html?id=${p.id}`
+          }))
+        });
+      }
+
+      if (scoredSuppliers.length) {
+        groups.push({
+          title: tr('search_group_suppliers', 'الموردون'),
+          items: scoredSuppliers.map(s => ({
+            type: 'supplier',
+            icon: 'fa-truck',
+            highlighted: highlight(s.name, q),
+            subtitle: s.specialty || s.phone || '',
+            url: `/suppliers/detail.html?id=${s.id}`
+          }))
+        });
+      }
+
+      if (topInvoices.length) {
+        groups.push({
+          title: tr('search_group_invoices', 'الفواتير'),
+          items: topInvoices.map(inv => ({
+            type: 'invoice',
+            icon: 'fa-file-invoice',
+            highlighted: highlight(inv.invoice_number, q),
+            subtitle: new Date(inv.created_at).toLocaleDateString(),
+            url: `/invoice.html?id=${encodeURIComponent(inv.invoice_number)}`
+          }))
+        });
+      }
+
+      if (topReceipts.length) {
+        groups.push({
+          title: tr('search_group_receipts', 'الإيصالات'),
+          items: topReceipts.map(r => ({
+            type: 'receipt',
+            icon: 'fa-receipt',
+            highlighted: highlight(r.receipt_number, q),
+            subtitle: new Date(r.created_at).toLocaleDateString(),
+            url: `/receipt.html?id=${r.id}`
+          }))
+        });
+      }
+
+      if (topWorkers.length) {
+        groups.push({
+          title: tr('search_group_workers', 'العمال'),
+          items: topWorkers.map(w => ({
+            type: 'worker',
+            icon: 'fa-user',
+            highlighted: highlight(w.full_name, q),
+            subtitle:
+              (w.role === 'admin'
+                ? tr('mp_role_admin', 'مدير')
+                : tr('wk_role_worker', 'عامل')) +
+              (w.phone ? ` • ${w.phone}` : ''),
+            url: `/member-profile.html?id=${w.id}`
+          }))
+        });
+      }
 
       if (groups.length === 0 && safeQ.length > 3) {
         const shortQ = safeQ.slice(0, Math.max(3, Math.floor(safeQ.length * 0.6)));
@@ -766,6 +978,7 @@ async function initGlobalSearch() {
       }
 
       renderResults(groups);
+
     } catch (err) {
       console.error('Search error:', err);
       dropdown.innerHTML = `<div class="search-no-results">${tr('search_error', 'خطأ في البحث')}</div>`;
@@ -775,10 +988,28 @@ async function initGlobalSearch() {
   async function performShortSearch(shortQ, originalQuery, orgId, canSeeWorkers, existingGroups) {
     try {
       const term = `%${shortQ}%`;
-      const { data: products } = await db.from('products').select('id, name, sku, qty').eq('organization_id', orgId).is('deleted_at', null).or(`name.ilike.${term},sku.ilike.${term}`).limit(5);
+
+      const { data: products } = await db.from('products')
+        .select('id, name, sku, qty')
+        .eq('organization_id', orgId)
+        .is('deleted_at', null)
+        .or(`name.ilike.${term},sku.ilike.${term}`)
+        .limit(5);
+
       if (products?.length) {
-        existingGroups.push({ title: tr('search_group_products', 'المنتجات') + ` (${tr('search_approx', 'قد تقصد')})`, items: products.map(p => ({ type: 'product', icon: 'fa-box', highlighted: highlight(p.name, originalQuery), subtitle: `${p.sku || '—'} • ${p.qty ?? 0}`, url: `/products/detail.html?id=${p.id}` })) });
+        existingGroups.push({
+          title: tr('search_group_products', 'المنتجات') +
+            ` (${tr('search_approx', 'قد تقصد')})`,
+          items: products.map(p => ({
+            type: 'product',
+            icon: 'fa-box',
+            highlighted: highlight(p.name, originalQuery),
+            subtitle: `${p.sku || '—'} • ${p.qty ?? 0}`,
+            url: `/products/detail.html?id=${p.id}`
+          }))
+        });
       }
+
       renderResults(existingGroups);
     } catch (e) {
       renderResults(existingGroups);
@@ -788,8 +1019,17 @@ async function initGlobalSearch() {
   input.addEventListener('input', (e) => {
     clearTimeout(debounceTimer);
     const q = e.target.value;
-    if (q.trim().length === 0) { showHistory(); return; }
-    if (q.trim().length < 1) { hideDropdown(); return; }
+
+    if (q.trim().length === 0) {
+      showHistory();
+      return;
+    }
+
+    if (q.trim().length < 1) {
+      hideDropdown();
+      return;
+    }
+
     debounceTimer = setTimeout(() => performSearch(q), 250);
   });
 
@@ -804,24 +1044,34 @@ async function initGlobalSearch() {
 
   input.addEventListener('keydown', (e) => {
     const items = dropdown.querySelectorAll('.search-result-item');
-    if (e.key === 'Escape') { hideDropdown(); input.blur(); }
-    else if (e.key === 'ArrowDown') {
+
+    if (e.key === 'Escape') {
+      hideDropdown();
+      input.blur();
+    } else if (e.key === 'ArrowDown') {
       e.preventDefault();
       if (!items.length) return;
+
       activeIndex = (activeIndex + 1) % items.length;
       items.forEach((el, i) => el.classList.toggle('active', i === activeIndex));
       items[activeIndex]?.scrollIntoView({ block: 'nearest' });
+
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
       if (!items.length) return;
+
       activeIndex = (activeIndex - 1 + items.length) % items.length;
       items.forEach((el, i) => el.classList.toggle('active', i === activeIndex));
       items[activeIndex]?.scrollIntoView({ block: 'nearest' });
+
     } else if (e.key === 'Enter') {
       e.preventDefault();
+
       const target = items[activeIndex] || items[0];
+
       if (target) {
         const url = target.getAttribute('href');
+
         if (url) {
           saveToHistory(currentQuery || input.value);
           hideDropdown();
@@ -829,13 +1079,16 @@ async function initGlobalSearch() {
           window.__navigateIframe(url);
 
           document.querySelectorAll('.nav-item').forEach(nav => nav.classList.remove('active'));
+
           const bodyEl = document.getElementById('app-body');
+
           if (bodyEl && !window.matchMedia('(max-width: 768px)').matches) {
             bodyEl.classList.add('sidebar-mini');
             localStorage.setItem('sidebar_mini', 'true');
           } else if (bodyEl) {
             bodyEl.classList.add('sidebar-hidden-mobile');
           }
+
         } else if (target.dataset.query) {
           input.value = target.dataset.query;
           performSearch(target.dataset.query);
@@ -843,8 +1096,13 @@ async function initGlobalSearch() {
       }
     }
   });
+
   input.value = '';
 }
+
+// ============================================
+// استقبال اختيار المنتج
+// ============================================
 
 window.addEventListener('message', (event) => {
   const data = event.data;
@@ -866,12 +1124,19 @@ function unlockAudio() {
   if (!window.__audioCtx) {
     try {
       window.__audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-    } catch (e) { return; }
+    } catch (e) {
+      return;
+    }
   }
-  if (window.__audioCtx.state === 'suspended') window.__audioCtx.resume();
+
+  if (window.__audioCtx.state === 'suspended') {
+    window.__audioCtx.resume();
+  }
 }
 
-['click', 'touchstart', 'keydown'].forEach(evt => document.addEventListener(evt, unlockAudio, { passive: true }));
+['click', 'touchstart', 'keydown'].forEach(evt => {
+  document.addEventListener(evt, unlockAudio, { passive: true });
+});
 
 window.playNotificationAlerts = async function () {
   const masterOn = localStorage.getItem('notif_master') !== 'false';
@@ -883,12 +1148,18 @@ window.playNotificationAlerts = async function () {
 
   if (soundOn && selectedTone !== 'none') {
     try {
-      if (!window.__audioCtx) window.__audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-      if (window.__audioCtx.state === 'suspended') await window.__audioCtx.resume();
+      if (!window.__audioCtx) {
+        window.__audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      }
+
+      if (window.__audioCtx.state === 'suspended') {
+        await window.__audioCtx.resume();
+      }
 
       const now = window.__audioCtx.currentTime;
       const osc = window.__audioCtx.createOscillator();
       const gain = window.__audioCtx.createGain();
+
       osc.connect(gain);
       gain.connect(window.__audioCtx.destination);
 
@@ -898,7 +1169,9 @@ window.playNotificationAlerts = async function () {
         osc.frequency.setValueAtTime(1320, now + 0.15);
         gain.gain.setValueAtTime(0.4, now);
         gain.gain.exponentialRampToValueAtTime(0.001, now + 0.4);
-        osc.start(now); osc.stop(now + 0.4);
+        osc.start(now);
+        osc.stop(now + 0.4);
+
       } else if (selectedTone === 'chime') {
         osc.type = 'triangle';
         osc.frequency.setValueAtTime(600, now);
@@ -906,35 +1179,55 @@ window.playNotificationAlerts = async function () {
         osc.frequency.exponentialRampToValueAtTime(600, now + 0.4);
         gain.gain.setValueAtTime(0.3, now);
         gain.gain.exponentialRampToValueAtTime(0.001, now + 0.6);
-        osc.start(now); osc.stop(now + 0.6);
+        osc.start(now);
+        osc.stop(now + 0.6);
+
       } else if (selectedTone === 'alert') {
         osc.type = 'square';
         osc.frequency.setValueAtTime(1000, now);
         gain.gain.setValueAtTime(0.1, now);
         gain.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
-        for (let i = 0; i < 3; i++) { osc.start(now + (i * 0.2)); osc.stop(now + (i * 0.2) + 0.1); }
+
+        for (let i = 0; i < 3; i++) {
+          osc.start(now + (i * 0.2));
+          osc.stop(now + (i * 0.2) + 0.1);
+        }
+
       } else if (selectedTone === 'bell') {
         osc.type = 'sine';
         osc.frequency.setValueAtTime(1200, now);
         gain.gain.setValueAtTime(0.4, now);
         gain.gain.exponentialRampToValueAtTime(0.001, now + 1.2);
-        osc.start(now); osc.stop(now + 1.2);
+        osc.start(now);
+        osc.stop(now + 1.2);
       }
-    } catch (e) { console.error(e); }
+
+    } catch (e) {
+      console.error(e);
+    }
   }
 
-  if (vibrateOn && navigator.vibrate) navigator.vibrate([200, 100, 200]);
+  if (vibrateOn && navigator.vibrate) {
+    navigator.vibrate([200, 100, 200]);
+  }
 };
+
+// ============================================
+// رسائل Service Worker
+// ============================================
 
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.addEventListener('message', event => {
-    if (event.data && event.data.type === 'NAVIGATE') window.location.href = event.data.url;
+    if (event.data && event.data.type === 'NAVIGATE') {
+      window.location.href = event.data.url;
+    }
   });
 }
 
 // ============================================
-// ✅ محرك البحث المحلي الموحد (Local Search)
+// محرك البحث المحلي الموحد (Local Search)
 // ============================================
+
 window.bindLocalSearch = function (opts) {
   const {
     inputId,
@@ -946,22 +1239,28 @@ window.bindLocalSearch = function (opts) {
   const input = document.getElementById(inputId);
   if (!input) return;
   if (input.dataset.localSearchBound === '1') return;
+
   input.dataset.localSearchBound = '1';
 
   let dropdown = document.getElementById('lsd-' + inputId);
+
   if (!dropdown) {
     dropdown = document.createElement('div');
     dropdown.id = 'lsd-' + inputId;
     dropdown.className = 'global-search-dropdown';
+
     dropdown.style.cssText =
       'position:absolute;top:calc(100% + 8px);left:0;right:0;background:#fff;' +
       'border-radius:12px;box-shadow:0 10px 40px rgba(0,0,0,0.18);' +
       'max-height:60vh;overflow-y:auto;display:none;z-index:999;border:1px solid #eee;';
+
     const parent = input.parentElement;
     if (!parent) return;
+
     if (getComputedStyle(parent).position === 'static') {
       parent.style.position = 'relative';
     }
+
     parent.appendChild(dropdown);
   }
 
@@ -978,12 +1277,16 @@ window.bindLocalSearch = function (opts) {
   const markText = (text, query) => {
     const e = esc(text);
     if (!query) return e;
+
     const q = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
     try {
       return e.replace(new RegExp(q, 'gi'), m =>
         `<mark style="background:#fef08a;color:inherit;padding:0 2px;border-radius:2px;">${m}</mark>`
       );
-    } catch (_) { return e; }
+    } catch (_) {
+      return e;
+    }
   };
 
   const hide = () => {
@@ -992,8 +1295,13 @@ window.bindLocalSearch = function (opts) {
   };
 
   const navigate = (item) => {
-    if (onSelect) { onSelect(item); return; }
+    if (onSelect) {
+      onSelect(item);
+      return;
+    }
+
     if (!item.url) return;
+
     if (window.self !== window.top) {
       try {
         window.location.href = item.url;
@@ -1013,10 +1321,13 @@ window.bindLocalSearch = function (opts) {
 
   const render = (results, query) => {
     if (!results.length) {
-      dropdown.innerHTML = `<div class="search-no-results">
-        <i class="fas fa-search" style="display:block;font-size:24px;color:#d4d4d4;margin-bottom:8px;"></i>
-        لا توجد نتائج لـ "${esc(query)}"
-      </div>`;
+      dropdown.innerHTML = `
+        <div class="search-no-results">
+          <i class="fas fa-search" style="display:block;font-size:24px;color:#d4d4d4;margin-bottom:8px;"></i>
+          لا توجد نتائج لـ "${esc(query)}"
+        </div>
+      `;
+
       dropdown.style.display = 'block';
       return;
     }
@@ -1047,38 +1358,57 @@ window.bindLocalSearch = function (opts) {
 
   const doSearch = () => {
     const q = input.value.trim();
-    if (!q) { hide(); return; }
+    if (!q) {
+      hide();
+      return;
+    }
+
     const items = (typeof getItems === 'function' ? getItems() : []) || [];
     const ql = q.toLowerCase();
+
     const results = items.filter(item => {
       const haystack = ((item.name || '') + ' ' + (item.subtitle || '')).toLowerCase();
       return haystack.includes(ql);
     }).slice(0, maxResults);
+
     currentResults = results;
     render(results, q);
   };
 
   input.addEventListener('input', doSearch);
-  input.addEventListener('focus', () => { if (input.value.trim()) doSearch(); });
+
+  input.addEventListener('focus', () => {
+    if (input.value.trim()) doSearch();
+  });
 
   input.addEventListener('keydown', (e) => {
     const items = dropdown.querySelectorAll('.search-result-item');
-    if (e.key === 'Escape') { hide(); input.blur(); }
-    else if (e.key === 'ArrowDown') {
+
+    if (e.key === 'Escape') {
+      hide();
+      input.blur();
+
+    } else if (e.key === 'ArrowDown') {
       e.preventDefault();
       if (!items.length) return;
+
       activeIndex = (activeIndex + 1) % items.length;
       items.forEach((el, i) => el.classList.toggle('active', i === activeIndex));
       items[activeIndex]?.scrollIntoView({ block: 'nearest' });
+
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
       if (!items.length) return;
+
       activeIndex = (activeIndex - 1 + items.length) % items.length;
       items.forEach((el, i) => el.classList.toggle('active', i === activeIndex));
       items[activeIndex]?.scrollIntoView({ block: 'nearest' });
+
     } else if (e.key === 'Enter') {
       e.preventDefault();
+
       const target = items[activeIndex] || items[0];
+
       if (target) {
         const idx = Number(target.dataset.index);
         if (currentResults[idx]) select(currentResults[idx]);
