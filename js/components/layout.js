@@ -7,11 +7,8 @@
 // ✅ إضافة شريط تحميل تدريجي عند التنقل بين الصفحات
 // ✅ مزامنة سجل التنقل الذكي (History) لدعم زر الرجوع بترتيب
 // ✅ إضافة محرك البحث المحلي الموحد (bindLocalSearch)
-// ✅ [تصحيح جذري] سلوك "مثل Google":
-//    - التنقل داخل iframe عبر location.href (سجل مشترك طبيعي)
-//    - مزامنة URL في parent عبر replaceState (بدون إدخال جديد)
-//    - المتصفح يتولى Back/Forward تلقائيًا مع bfcache (فوري)
-// ✅ [تصحيح] حذف ميزة الاستعادة التلقائية (كانت تسبب حلقة لا نهائية)
+// ✅ سلوك "مثل Google": location.href + replaceState + bfcache
+// ✅ [جديد] إغلاق السايدبار عند النقر خارجه (الهاتف فقط)
 // ============================================
 
 const ALLOWED_PAGES = [
@@ -190,13 +187,11 @@ function syncFromIframe() {
       mainIframe.contentWindow.location.pathname +
       mainIframe.contentWindow.location.search;
 
-    // 1) مزامنة شريط العنوان بدون إدخال جديد
     const parentPath = window.location.pathname + window.location.search;
     if (parentPath !== iframePath) {
       window.history.replaceState(null, '', iframePath);
     }
 
-    // 2) إيقاف/تشغيل Realtime polling حسب الصفحة
     const shouldStop = iframePath.startsWith('/notifications');
     if (window.__stopNotifPolling !== shouldStop) {
       window.__stopNotifPolling = shouldStop;
@@ -205,10 +200,8 @@ function syncFromIframe() {
       }
     }
 
-    // 3) تحديث العدّاد
     refreshNotifCounter();
 
-    // 4) تحديث الزر النشط في القائمة
     document.querySelectorAll('.nav-item').forEach(el => el.classList.remove('active'));
     const activeLink = document.querySelector(`.nav-item[href="${iframePath}"]`);
     if (activeLink) activeLink.classList.add('active');
@@ -425,6 +418,51 @@ function renderLayout(activePage) {
   }
 
   // ============================================
+  // ✅ [جديد] إغلاق السايدبار عند النقر خارجه (الهاتف فقط)
+  // ============================================
+  // نستمع لـ pointerdown (يعمل للمس والماوس معًا) في:
+  //  1) document النافذة الأم — يلتقط الهيدر والمساحات الفارغة والـ toggle
+  //  2) document الخاص بالـ iframe — يلتقط النقرات داخل المحتوى الرئيسي
+  // الشرط: الهاتف فقط + السايدبار مفتوح + النقرة ليست داخل السايدبار ولا على الـ toggle
+
+  function handleOutsidePointer(e) {
+    if (!isMobile()) return;
+    if (!bodyEl) return;
+    if (bodyEl.classList.contains('sidebar-hidden-mobile')) return;
+
+    const target = e.target;
+    if (target && target.closest) {
+      if (target.closest('#app-sidebar')) return;
+      if (target.closest('#sidebar-toggle')) return;
+    }
+
+    bodyEl.classList.add('sidebar-hidden-mobile');
+  }
+
+  // النقرات في النافذة الأم (الهيدر، الفراغ، إلخ)
+  document.addEventListener('pointerdown', handleOutsidePointer);
+
+  // النقرات داخل iframe (المحتوى الرئيسي)
+  function attachIframeOutsideListener() {
+    if (!mainIframe) return;
+    try {
+      const iframeDoc = mainIframe.contentDocument;
+      if (!iframeDoc) return;
+      if (iframeDoc.__sidebarOutsideBound) return;
+      iframeDoc.__sidebarOutsideBound = true;
+
+      iframeDoc.addEventListener('pointerdown', () => {
+        if (!isMobile()) return;
+        if (!bodyEl) return;
+        if (bodyEl.classList.contains('sidebar-hidden-mobile')) return;
+        bodyEl.classList.add('sidebar-hidden-mobile');
+      });
+    } catch (err) {
+      // iframe عبر أصل مختلف — تجاهل
+    }
+  }
+
+  // ============================================
   // ✅ التنقل بين الصفحات (القائمة الجانبية)
   // ============================================
 
@@ -468,6 +506,7 @@ function renderLayout(activePage) {
     mainIframe.addEventListener('load', () => {
       window.hidePageProgress();
       syncFromIframe();
+      attachIframeOutsideListener();  // ✅ [جديد] اربط مستمع النقر للـ iframe الجديد
     });
 
     mainIframe.addEventListener('pageshow', () => {
