@@ -10,27 +10,26 @@
 // ✅ الذاكرة المؤقتة (barcode_cache) لتسريع المسح المتكرر
 // ✅ استنتاج بلد الصنع من بادئة الباركود (GS1)
 // ✅ إصلاح: حفظ الكاش لم يعد يكسر عملية الإضافة للسلة
-// ✅ [نهائي] lookupProductByBarcode: 10 مصادر بالتوازي
-// ✅ [نهائي] addToCart async + جلب صورة من منتج موجود بنفس الاسم
-// ✅ [نهائي] saveAllBtn: تحديث sku + image_url عند المطابقة
-// ✅ [نهائي] saveAllBtn: مطابقة بالاسم فقط كـ fallback
-// ✅ [نهائي] handleScan: مسح الحقول عند فشل API + رسالة واضحة
+// ✅ [تحديث] lookupProductByBarcode: v2 مستقر + طلبات متوازية + timeout + logs
 // ============================================
 
 // ============================================
-// ✅ [نهائي] دمج جميع مصادر الباركود المتاحة
-// 1-4) Open*Facts (food/beauty/pet/product)
-// 5) UPCitemdb         6) Brocade.io
-// 7) SI5 Global        8) apizero.cn (يشمل التبغ)
-// 9) Google Books      10) Bluesoft (اختياري)
-// ⚡ كل الطلبات متوازية + timeout 6 ثوانٍ
+// ✅ [تحديث] دمج نتائج عدة مصادر باركود
+// 1) Open Food Facts v2 ← الأساسي (مستقر)
+// 2) Open Food Facts v3 ← fallback
+// 3) UPCitemdb (722 مليون منتج - 100 طلب/يوم/IP)
+// 4) Bluesoft Cosmos (يتطلب مفتاحاً - اختياري)
+// 5) Google Books (ISBN - كتب)
+// ⚡ كل الطلبات متوازية (Promise.allSettled) — أسرع
+// ⏱️ timeout 6 ثوانٍ لكل طلب
 // ============================================
 async function lookupProductByBarcode(barcode) {
   const code = String(barcode).trim();
   if (!code) return null;
 
-  console.log('🔍 Searching all sources for:', code);
+  console.log('🔍 Searching barcode:', code);
 
+  // fetch مع timeout (6 ثوانٍ)
   const fetchWithTimeout = async (url, options = {}, ms = 6000) => {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), ms);
@@ -43,221 +42,180 @@ async function lookupProductByBarcode(barcode) {
 
   const results = [];
 
-  // ────────────────────────────────────────────────────────
-  // 1-4) Open*Facts — 4 قواعد
-  // ────────────────────────────────────────────────────────
-  const openFactsDomains = [
-    { domain: 'world.openfoodfacts.org',     label: 'food',     source: 'openfoodfacts' },
-    { domain: 'world.openbeautyfacts.org',   label: 'cosmetic', source: 'openbeautyfacts' },
-    { domain: 'world.openpetfoodfacts.org',  label: 'pet_food', source: 'openpetfoodfacts' },
-    { domain: 'world.openproductsfacts.org', label: 'product',  source: 'openproductsfacts' },
-  ];
+  // ════════════════════════════════════════════════════════════
+  // كل الطلبات متوازية — أسرع بكثير من التسلسل
+  // ════════════════════════════════════════════════════════════
+  await Promise.allSettled([
 
-  const openFactsPromises = openFactsDomains.map(({ domain, label, source }) =>
+    // ────────────────────────────────────────────────────────
+    // 1) Open Food Facts v2 ← الأساسي (مستقر منذ سنوات)
+    // ────────────────────────────────────────────────────────
     (async () => {
       try {
         const res = await fetchWithTimeout(
-          `https://${domain}/api/v2/product/${encodeURIComponent(code)}.json`
+          `https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(code)}.json`
         );
-        if (!res.ok) return;
+        if (!res.ok) {
+          console.warn('OFF v2 HTTP:', res.status);
+          return;
+        }
         const json = await res.json();
+
+        // v2: status === 1 (رقم) عند النجاح
         if (json.status === 1 && json.product) {
           const p = json.product;
-          results.push({
-            source,
-            detectedType: label,
+          const item = {
+            source: 'openfoodfacts-v2',
             name: p.product_name_ar || p.product_name || p.product_name_en || '',
             brand: p.brands || '',
             category: p.categories ? p.categories.split(',')[0].trim() : '',
             image: p.image_front_url || p.image_url || '',
             quantity: p.quantity || ''
-          });
+          };
+          console.log('✅ OFF v2:', item);
+          results.push(item);
+        } else {
+          console.log('⚠️ OFF v2: product not found (status:', json.status, ')');
         }
-      } catch (e) { /* تجاهل */ }
-    })()
-  );
-
-  // ────────────────────────────────────────────────────────
-  // 5) UPCitemdb (شامل)
-  // ────────────────────────────────────────────────────────
-  const upcPromise = (async () => {
-    try {
-      const res = await fetchWithTimeout(
-        `https://api.upcitemdb.com/prod/trial/lookup?upc=${encodeURIComponent(code)}`
-      );
-      if (!res.ok) return;
-      const json = await res.json();
-      if (json.code === 'OK' && json.items?.length) {
-        const item = json.items[0];
-        if (!item.title && !item.brand) return;
-        results.push({
-          source: 'upcitemdb',
-          detectedType: 'general',
-          name: item.title || '',
-          brand: item.brand || '',
-          category: item.category || '',
-          image: item.images?.[0] || '',
-          quantity: item.size || ''
-        });
+      } catch (e) {
+        console.warn('❌ OFF v2 error:', e.message || e);
       }
-    } catch (e) { /* تجاهل */ }
-  })();
+    })(),
 
-  // ────────────────────────────────────────────────────────
-  // 6) Brocade.io (مفتوح)
-  // ────────────────────────────────────────────────────────
-  const brocadePromise = (async () => {
-    try {
-      const res = await fetchWithTimeout(
-        `https://brocade.io/api/items/${encodeURIComponent(code)}`
-      );
-      if (!res.ok) return;
-      const item = await res.json();
-      if (item && (item.name || item.brand)) {
-        results.push({
-          source: 'brocade',
-          detectedType: 'general',
-          name: item.name || '',
-          brand: item.brand || '',
-          category: item.category || '',
-          image: item.image_url || '',
-          quantity: ''
-        });
+    // ────────────────────────────────────────────────────────
+    // 2) Open Food Facts v3 ← fallback (بدون product_type)
+    // ────────────────────────────────────────────────────────
+    (async () => {
+      try {
+        const res = await fetchWithTimeout(
+          `https://world.openfoodfacts.org/api/v3/product/${encodeURIComponent(code)}`
+        );
+        if (!res.ok) return;
+        const json = await res.json();
+
+        if (json.status === 'success' && json.product) {
+          const p = json.product;
+          const item = {
+            source: 'openfoodfacts-v3',
+            name: p.product_name_ar || p.product_name || p.product_name_en || '',
+            brand: p.brands || '',
+            category: Array.isArray(p.categories)
+              ? (p.categories[0] || '')
+              : (p.categories || '').split(',')[0]?.trim() || '',
+            image: p.image_front_url || p.image_url || '',
+            quantity: p.quantity || ''
+          };
+          console.log('✅ OFF v3:', item);
+          results.push(item);
+        }
+      } catch (e) {
+        console.warn('❌ OFF v3 error:', e.message || e);
       }
-    } catch (e) { /* تجاهل */ }
-  })();
+    })(),
 
-  // ────────────────────────────────────────────────────────
-  // 7) SI5 Global (البرازيل - يتطلب توكن مجاني)
-  // ────────────────────────────────────────────────────────
-  const si5Promise = (async () => {
-    const token = localStorage.getItem('si5_token') || '';
-    if (!token) return;
-    try {
-      const res = await fetchWithTimeout(
-        `https://global.si5.com.br/api/produtos/${encodeURIComponent(code)}`,
-        { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' } }
-      );
-      if (!res.ok) return;
-      const item = await res.json();
-      if (item && (item.nome || item.marca)) {
-        results.push({
-          source: 'si5-global',
-          detectedType: 'general',
-          name: item.nome || item.descricao || '',
-          brand: item.marca || '',
-          category: item.categoria || '',
-          image: item.imagem || '',
-          quantity: ''
-        });
+    // ────────────────────────────────────────────────────────
+    // 3) UPCitemdb Trial
+    // ────────────────────────────────────────────────────────
+    (async () => {
+      try {
+        const res = await fetchWithTimeout(
+          `https://api.upcitemdb.com/prod/trial/lookup?upc=${encodeURIComponent(code)}`
+        );
+        if (!res.ok) {
+          console.warn('UPCitemdb HTTP:', res.status);
+          return;
+        }
+        const json = await res.json();
+
+        if (json.code === 'OK' && Array.isArray(json.items) && json.items.length) {
+          const item = json.items[0];
+          const result = {
+            source: 'upcitemdb',
+            name: item.title || '',
+            brand: item.brand || '',
+            category: item.category || '',
+            image: (item.images && item.images[0]) || '',
+            quantity: item.size || ''
+          };
+          console.log('✅ UPCitemdb:', result);
+          results.push(result);
+        } else {
+          console.log('⚠️ UPCitemdb:', json.code, json.message || '');
+        }
+      } catch (e) {
+        console.warn('❌ UPCitemdb error:', e.message || e);
       }
-    } catch (e) { /* تجاهل */ }
-  })();
+    })(),
 
-  // ────────────────────────────────────────────────────────
-  // 8) apizero.cn (الصين - يشمل التبغ)
-  //    ⚠️ قد لا يعمل من المتصفح بسبب CORS
-  // ────────────────────────────────────────────────────────
-  const apizeroPromise = (async () => {
-    const apiKey = localStorage.getItem('apizero_key') || '';
-    if (!apiKey) return;
-    try {
-      const res = await fetchWithTimeout(
-        `https://v1.apizero.cn/api/barcode-lookup?barcode=${encodeURIComponent(code)}`,
-        { headers: { Authorization: `Bearer ${apiKey}` } }
-      );
-      if (!res.ok) return;
-      const json = await res.json();
-      if (json.code === 0 && json.data?.found) {
-        const d = json.data;
-        results.push({
-          source: 'apizero',
-          detectedType: 'general',
-          name: d.name || '',
-          brand: d.brand || '',
-          category: d.category || '',
-          image: '',
-          quantity: d.spec || ''
-        });
-      }
-    } catch (e) { /* تجاهل */ }
-  })();
+    // ────────────────────────────────────────────────────────
+    // 4) Bluesoft Cosmos (اختياري — يحتاج token)
+    // ────────────────────────────────────────────────────────
+    (async () => {
+      try {
+        const token = localStorage.getItem('cosmos_token') || '';
+        if (!token) return;
 
-  // ────────────────────────────────────────────────────────
-  // 9) Google Books (ISBN)
-  // ────────────────────────────────────────────────────────
-  const googleBooksPromise = (async () => {
-    try {
-      const res = await fetchWithTimeout(
-        `https://www.googleapis.com/books/v1/volumes?q=isbn:${encodeURIComponent(code)}`
-      );
-      if (!res.ok) return;
-      const json = await res.json();
-      if (json.totalItems > 0 && json.items?.[0]?.volumeInfo) {
-        const v = json.items[0].volumeInfo;
-        results.push({
-          source: 'google-books',
-          detectedType: 'book',
-          name: v.title || '',
-          brand: v.authors?.join(', ') || '',
-          category: v.categories?.[0] || '',
-          image: v.imageLinks?.thumbnail || '',
-          quantity: ''
-        });
-      }
-    } catch (e) { /* تجاهل */ }
-  })();
+        const res = await fetchWithTimeout(
+          `https://api.cosmos.bluesoft.com.br/gtins/${encodeURIComponent(code)}.json`,
+          { headers: { 'X-Cosmos-Token': token } }
+        );
+        if (!res.ok) return;
+        const item = await res.json();
 
-  // ────────────────────────────────────────────────────────
-  // 10) Bluesoft (اختياري)
-  // ────────────────────────────────────────────────────────
-  const bluesoftPromise = (async () => {
-    const token = localStorage.getItem('cosmos_token') || '';
-    if (!token) return;
-    try {
-      const res = await fetchWithTimeout(
-        `https://api.cosmos.bluesoft.com.br/gtins/${encodeURIComponent(code)}.json`,
-        { headers: { 'X-Cosmos-Token': token } }
-      );
-      if (!res.ok) return;
-      const item = await res.json();
-      if (item && (item.description || item.brand)) {
         results.push({
           source: 'bluesoft',
-          detectedType: 'general',
           name: item.description || '',
           brand: item.brand?.name || '',
           category: item.gpc?.description || '',
           image: item.thumbnail || '',
           quantity: item.net_weight ? `${item.net_weight} ${item.net_measure || ''}`.trim() : ''
         });
+        console.log('✅ Bluesoft');
+      } catch (e) {
+        console.warn('❌ Bluesoft error:', e.message || e);
       }
-    } catch (e) { /* تجاهل */ }
-  })();
+    })(),
 
-  // ════════════════════════════════════════════════════════════
-  // انتظر كل الطلبات (Promise.allSettled)
-  // ════════════════════════════════════════════════════════════
-  await Promise.allSettled([
-    ...openFactsPromises,
-    upcPromise,
-    brocadePromise,
-    si5Promise,
-    apizeroPromise,
-    googleBooksPromise,
-    bluesoftPromise
+    // ────────────────────────────────────────────────────────
+    // 5) Google Books (ISBN فقط)
+    // ────────────────────────────────────────────────────────
+    (async () => {
+      try {
+        const res = await fetchWithTimeout(
+          `https://www.googleapis.com/books/v1/volumes?q=isbn:${encodeURIComponent(code)}`
+        );
+        if (!res.ok) return;
+        const json = await res.json();
+
+        if (json.totalItems > 0 && json.items?.[0]?.volumeInfo) {
+          const v = json.items[0].volumeInfo;
+          results.push({
+            source: 'google-books',
+            name: v.title || '',
+            brand: v.authors?.join(', ') || '',
+            category: v.categories?.[0] || '',
+            image: v.imageLinks?.thumbnail || '',
+            quantity: ''
+          });
+          console.log('✅ Google Books');
+        }
+      } catch (e) {
+        console.warn('❌ Google Books error:', e.message || e);
+      }
+    })()
+
   ]);
 
+  // ════════════════════════════════════════════════════════════
+  // دمج: أول قيمة غير فارغة لكل حقل
+  // ════════════════════════════════════════════════════════════
   if (results.length === 0) {
     console.log('❌ No results from any API');
     return null;
   }
 
-  // دمج: أول قيمة غير فارغة لكل حقل
-  const primaryType = results[0]?.detectedType || 'general';
   const merged = {
     source: results.map(r => r.source).join('+'),
-    detectedType: primaryType,
     name: results.find(r => r.name?.trim())?.name || '',
     brand: results.find(r => r.brand?.trim())?.brand || '',
     category: results.find(r => r.category?.trim())?.category || '',
@@ -265,8 +223,9 @@ async function lookupProductByBarcode(barcode) {
     quantity: results.find(r => r.quantity?.trim())?.quantity || ''
   };
 
+  // ✅ إن لم يُعثر على أي معلومة مفيدة — اعتبرها غير موجودة
   if (!merged.name && !merged.brand) {
-    console.log('⚠️ Results empty');
+    console.log('⚠️ Results empty (name + brand both empty)');
     return null;
   }
 
@@ -344,7 +303,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   document.title = tr('prod_add_title_full', 'Add Products');
 
   // ============================================
-  // Skeleton Screen
+  // Skeleton Screen — صفحة إضافة المنتجات
   // ============================================
 
   const main = document.getElementById('main-content');
@@ -445,6 +404,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     `;
   }
 
+  // إظهار Skeleton مباشرة قبل جلب البيانات
   renderAddSkeleton();
 
   // ============================================
@@ -478,16 +438,26 @@ document.addEventListener('DOMContentLoaded', async () => {
     .order('name');
 
   let hasBarcodeTable = false;
+
   try {
-    const { error } = await db.from('product_barcodes').select('id').limit(1);
+    const { error } = await db
+      .from('product_barcodes')
+      .select('id')
+      .limit(1);
+
     hasBarcodeTable = !error;
   } catch (e) {
     hasBarcodeTable = false;
   }
 
+  // ✅ التحقق من وجود جدول barcode_cache
   let hasCacheTable = false;
   try {
-    const { error } = await db.from('barcode_cache').select('barcode').limit(1);
+    const { error } = await db
+      .from('barcode_cache')
+      .select('barcode')
+      .limit(1);
+
     hasCacheTable = !error;
   } catch (e) {
     hasCacheTable = false;
@@ -495,6 +465,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   // ============================================
   // عرض الواجهة الحقيقية
+  // إزالة Skeleton تلقائياً باستبدال محتوى main
   // ============================================
 
   main.innerHTML = `
@@ -991,7 +962,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     lastScannedBarcode = value;
 
     // ------------------------------------------
-    // 1) البحث في قاعدة البيانات المحلية
+    // 1) البحث في قاعدة البيانات المحلية (منتج موجود فعلاً)
     // ------------------------------------------
 
     let { data: localProduct } = await db
@@ -1031,7 +1002,6 @@ document.addEventListener('DOMContentLoaded', async () => {
 
       scannedImageUrl = localProduct.image_url || null;
       console.log('✅ Found locally');
-      showSuccess(`✅ المنتج موجود مسبقًا: ${localProduct.name || '—'}`);
       return;
     }
 
@@ -1057,7 +1027,6 @@ document.addEventListener('DOMContentLoaded', async () => {
           qtyInput.value = '1';
 
           console.log('✅ Found in cache (source:', cached.source, ')');
-          showSuccess(`✅ تم الجلب من الذاكرة المؤقتة`);
           return;
         }
       } catch (e) {
@@ -1066,7 +1035,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
 
     // ------------------------------------------
-    // 3) البحث في المصادر الخارجية (10 مصادر)
+    // 3) البحث في المصادر الخارجية (دمج نتائج)
     // ------------------------------------------
 
     scannerHint.textContent = tr('prod_add_searching');
@@ -1075,7 +1044,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       const found = await lookupProductByBarcode(value);
 
       if (found) {
-        console.log('📦 Found:', found);
+        console.log('📦 Source:', found.source, found);
 
         if (found.name) nameInput.value = found.name;
         if (found.category) categoryInput.value = found.category;
@@ -1102,19 +1071,6 @@ document.addEventListener('DOMContentLoaded', async () => {
           }
         }
 
-        // ✅ إظهار نوع المنتج المكتشف
-        const typeLabels = {
-          food:     '🍎 غذائي',
-          cosmetic: '💄 تجميل',
-          pet_food: '🐾 طعام حيوانات',
-          product:  '📦 منتج',
-          general:  '🌐 منتج',
-          book:     '📚 كتاب'
-        };
-        const typeLabel = typeLabels[found.detectedType] || '📦 منتج';
-        const displayName = found.name || found.brand || '—';
-        showSuccess(`✅ تم الجلب: ${displayName} (${typeLabel})`);
-
         return;
       }
 
@@ -1123,31 +1079,17 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
 
     // ------------------------------------------
-    // 4) لم يُعثر → مسح الحقول + رسالة واضحة
+    // 4) لم يُعثر → عرض بلد الصنع المتوقع (GS1)
     // ------------------------------------------
 
     const hint = suggestFromBarcode(value);
     if (hint && hint.country !== 'غير معروف') {
       scannerHint.textContent =
         `المنتج غير موجود في القواعد. قد يكون من: ${hint.country}`;
-    } else {
-      scannerHint.textContent =
-        'المنتج غير موجود في القواعد. أدخل المعلومات يدويًا';
     }
 
-    // ✅ امسح الحقول القديمة (قد تكون من مسح سابق)
-    nameInput.value = '';
-    categoryInput.value = '';
-    priceInput.value = '0';
-    qtyInput.value = '1';
-    scannedImageUrl = null;
     skuInput.value = value;
-
-    // ✅ أظهر تنبيهًا للمستخدم
-    showErr(
-      'لم يُعثر على المنتج تلقائيًا. اكتب الاسم يدويًا — ' +
-      'إذا كان المنتج موجودًا مسبقًا بنفس الاسم، ستُجلب صورته تلقائيًا'
-    );
+    scannedImageUrl = null;
   }
 
   scanBtn.addEventListener('click', startScanner);
@@ -1282,10 +1224,10 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
 
   // ============================================
-  // ✅ [نهائي] إضافة المنتج إلى السلة (async + جلب صورة بالاسم)
+  // إضافة المنتج إلى السلة
   // ============================================
 
-  async function addToCart() {
+  function addToCart() {
     if (doneBtn.dataset.busy === '1' || doneBtn.disabled) return;
 
     doneBtn.dataset.busy = '1';
@@ -1310,28 +1252,6 @@ document.addEventListener('DOMContentLoaded', async () => {
         showErr(tr('prod_add_err_qty'));
         qtyInput.focus();
         return;
-      }
-
-      // ✅ [نهائي] إذا لم توجد صورة بعد المسح، ابحث عن المنتج بالاسم
-      if (!scannedImageUrl && name) {
-        try {
-          const { data: existingForImage } = await db
-            .from('products')
-            .select('image_url')
-            .eq('organization_id', organizationId)
-            .ilike('name', name)
-            .not('image_url', 'is', null)
-            .order('created_at', { ascending: false })
-            .limit(1)
-            .maybeSingle();
-
-          if (existingForImage?.image_url) {
-            scannedImageUrl = existingForImage.image_url;
-            console.log('✅ صورة مستخرجة من منتج موجود بنفس الاسم');
-          }
-        } catch (e) {
-          console.warn('Image lookup by name failed:', e);
-        }
       }
 
       const existingIndex = addedProducts.findIndex(p => {
@@ -1379,18 +1299,20 @@ document.addEventListener('DOMContentLoaded', async () => {
         });
       }
 
-      // ✅ حفظ في الكاش — بدون ignoreDuplicates حتى يُحدَّث
+      // ✅ حفظ في الكاش (لا يعطل العملية الرئيسية)
       if (hasCacheTable && skuValue) {
         (async () => {
           try {
-            await db.from('barcode_cache').upsert({
+            const { error } = await db.from('barcode_cache').upsert({
               barcode: skuValue,
               organization_id: organizationId,
               name: name,
               category: category,
               image_url: scannedImageUrl || '',
               source: 'manual'
-            }, { onConflict: 'barcode' });
+            }, { onConflict: 'barcode', ignoreDuplicates: true });
+
+            if (error) console.warn('Cache save error:', error);
           } catch (e) {
             console.warn('Cache save error:', e);
           }
@@ -1413,11 +1335,10 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
   }
 
-  // ✅ [نهائي] اجعل معالج النقر ينتظر addToCart
-  doneBtn.addEventListener('click', async (e) => {
+  doneBtn.addEventListener('click', (e) => {
     e.preventDefault();
     e.stopPropagation();
-    await addToCart();
+    addToCart();
   });
 
   // ============================================
@@ -1568,7 +1489,6 @@ document.addEventListener('DOMContentLoaded', async () => {
           if (bySku?.[0]) matchedProduct = bySku[0];
         }
 
-        // ✅ [نهائي] المطابقة بالاسم + السعر (أولًا)
         if (!matchedProduct) {
           let q = db
             .from('products')
@@ -1597,28 +1517,6 @@ document.addEventListener('DOMContentLoaded', async () => {
           if (byName?.[0]) matchedProduct = byName[0];
         }
 
-        // ✅ [نهائي] Fallback: مطابقة بالاسم فقط (تجاهل السعر)
-        if (!matchedProduct) {
-          let q2 = db
-            .from('products')
-            .select('*')
-            .eq('organization_id', profile.organization_id)
-            .ilike('name', p.name.trim());
-
-          q2 = finalSupplierId
-            ? q2.eq('supplier_id', finalSupplierId)
-            : q2.is('supplier_id', null);
-
-          const { data: byNameOnly } = await q2
-            .order('created_at', { ascending: true })
-            .limit(1);
-
-          if (byNameOnly?.[0]) {
-            matchedProduct = byNameOnly[0];
-            console.log('✅ طابق بالاسم فقط (تجاهل السعر)');
-          }
-        }
-
         let productId;
 
         if (matchedProduct) {
@@ -1627,28 +1525,12 @@ document.addEventListener('DOMContentLoaded', async () => {
           const newQty =
             Number(matchedProduct.qty || 0) + Number(p.qty);
 
-          const updateData = {
-            invoice_id: invoiceNumber,
-            qty: newQty
-          };
-
-          // ✅ [نهائي] حدّث sku إن كان مُولَّدًا تلقائيًا (SKU-...)
-          const realBarcode = allBarcodes.find(
-            bc => bc && !String(bc).startsWith('SKU-')
-          );
-          if (realBarcode &&
-              (!matchedProduct.sku || String(matchedProduct.sku).startsWith('SKU-'))) {
-            updateData.sku = realBarcode;
-          }
-
-          // ✅ [نهائي] احفظ الصورة إن كانت مفقودة في المنتج الموجود
-          if (!matchedProduct.image_url && p.image_url) {
-            updateData.image_url = p.image_url;
-          }
-
           const { error: updErr } = await db
             .from('products')
-            .update(updateData)
+            .update({
+              invoice_id: invoiceNumber,
+              qty: newQty
+            })
             .eq('id', productId);
 
           if (updErr) {
