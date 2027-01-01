@@ -10,6 +10,7 @@
 // ✅ سلوك "مثل Google": location.href + replaceState + bfcache
 // ✅ إغلاق السايدبار عند النقر خارجه (الهاتف فقط)
 // ✅ [تصحيح] إغلاق البحث الشامل عند النقر داخل iframe
+// ✅ [تصحيح] فرّغ حقل البحث عند النقر على نتيجة (مثل Google)
 // ============================================
 
 const ALLOWED_PAGES = [
@@ -708,6 +709,7 @@ async function initGlobalSearch() {
         if (url) {
           saveToHistory(currentQuery);
           hideDropdown();
+          input.value = '';                  // ✅ [تصحيح] فرّغ حقل البحث
 
           window.__navigateIframe(url);
 
@@ -883,6 +885,7 @@ async function initGlobalSearch() {
         if (url) {
           saveToHistory(currentQuery || input.value);
           hideDropdown();
+          input.value = '';              // ✅ [تصحيح] فرّغ حقل البحث
 
           window.__navigateIframe(url);
 
