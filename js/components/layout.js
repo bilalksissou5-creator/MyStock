@@ -8,7 +8,8 @@
 // ✅ مزامنة سجل التنقل الذكي (History) لدعم زر الرجوع بترتيب
 // ✅ إضافة محرك البحث المحلي الموحد (bindLocalSearch)
 // ✅ سلوك "مثل Google": location.href + replaceState + bfcache
-// ✅ [جديد] إغلاق السايدبار عند النقر خارجه (الهاتف فقط)
+// ✅ إغلاق السايدبار عند النقر خارجه (الهاتف فقط)
+// ✅ [إصلاح] إغلاق البحث الشامل عند النقر داخل iframe
 // ============================================
 
 const ALLOWED_PAGES = [
@@ -420,10 +421,6 @@ function renderLayout(activePage) {
   // ============================================
   // ✅ [جديد] إغلاق السايدبار عند النقر خارجه (الهاتف فقط)
   // ============================================
-  // نستمع لـ pointerdown (يعمل للمس والماوس معًا) في:
-  //  1) document النافذة الأم — يلتقط الهيدر والمساحات الفارغة والـ toggle
-  //  2) document الخاص بالـ iframe — يلتقط النقرات داخل المحتوى الرئيسي
-  // الشرط: الهاتف فقط + السايدبار مفتوح + النقرة ليست داخل السايدبار ولا على الـ toggle
 
   function handleOutsidePointer(e) {
     if (!isMobile()) return;
@@ -439,10 +436,8 @@ function renderLayout(activePage) {
     bodyEl.classList.add('sidebar-hidden-mobile');
   }
 
-  // النقرات في النافذة الأم (الهيدر، الفراغ، إلخ)
   document.addEventListener('pointerdown', handleOutsidePointer);
 
-  // النقرات داخل iframe (المحتوى الرئيسي)
   function attachIframeOutsideListener() {
     if (!mainIframe) return;
     try {
@@ -506,7 +501,7 @@ function renderLayout(activePage) {
     mainIframe.addEventListener('load', () => {
       window.hidePageProgress();
       syncFromIframe();
-      attachIframeOutsideListener();  // ✅ [جديد] اربط مستمع النقر للـ iframe الجديد
+      attachIframeOutsideListener();
     });
 
     mainIframe.addEventListener('pageshow', () => {
@@ -840,6 +835,30 @@ async function initGlobalSearch() {
   document.addEventListener('pointerdown', (e) => {
     if (!e.target.closest('.search')) hideDropdown();
   });
+
+  // ✅ [إصلاح] إغلاق البحث عند النقر داخل iframe (المحتوى الرئيسي)
+  (function attachIframeSearchClose() {
+    const searchIframe = document.getElementById('main-content');
+    if (!searchIframe) return;
+
+    const tryAttach = () => {
+      try {
+        const iframeDoc = searchIframe.contentDocument;
+        if (!iframeDoc) return;
+        if (iframeDoc.__searchCloseBound) return;
+        iframeDoc.__searchCloseBound = true;
+
+        iframeDoc.addEventListener('pointerdown', () => {
+          hideDropdown();
+        });
+      } catch (err) {
+        // cross-origin — تجاهل
+      }
+    };
+
+    searchIframe.addEventListener('load', tryAttach);
+    tryAttach();
+  })();
 
   input.addEventListener('keydown', (e) => {
     const items = dropdown.querySelectorAll('.search-result-item');
