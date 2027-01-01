@@ -9,7 +9,7 @@
 // ✅ إضافة محرك البحث المحلي الموحد (bindLocalSearch)
 // ✅ سلوك "مثل Google": location.href + replaceState + bfcache
 // ✅ إغلاق السايدبار عند النقر خارجه (الهاتف فقط)
-// ✅ [إصلاح] إغلاق البحث الشامل عند النقر داخل iframe
+// ✅ [تصحيح] إغلاق البحث الشامل عند النقر داخل iframe
 // ============================================
 
 const ALLOWED_PAGES = [
@@ -419,7 +419,7 @@ function renderLayout(activePage) {
   }
 
   // ============================================
-  // ✅ [جديد] إغلاق السايدبار عند النقر خارجه (الهاتف فقط)
+  // ✅ إغلاق السايدبار عند النقر خارجه (الهاتف فقط)
   // ============================================
 
   function handleOutsidePointer(e) {
@@ -836,7 +836,7 @@ async function initGlobalSearch() {
     if (!e.target.closest('.search')) hideDropdown();
   });
 
-  // ✅ [إصلاح] إغلاق البحث عند النقر داخل iframe (المحتوى الرئيسي)
+  // ✅ [تصحيح] إغلاق البحث عند النقر داخل iframe
   (function attachIframeSearchClose() {
     const searchIframe = document.getElementById('main-content');
     if (!searchIframe) return;
