@@ -14,6 +14,7 @@
 // ✅ lookupProductByBarcode: توازي كامل + timeout 2.5s + first-wins
 // ✅ handleScan: إزالة رسائل التأكيد/الخطأ المُضافة
 // ✅ صوت WAV عند نجاح قراءة الباركود مباشرة بعد إغلاق الكاميرا
+// ✅ [إصلاح] preload الصوت — يمنع تنافسه مع الـ API عند المسح
 // ============================================
 
 async function lookupProductByBarcode(barcode, organizationId, opts = {}) {
@@ -329,6 +330,17 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   const user = await requireAuth();
   if (!user) return;
+
+  // ✅ [إصلاح] Preload barcode sound — يمنع التنافس مع الـ API عند المسح
+  try {
+    if (!window.__barcodeScanAudio) {
+      window.__barcodeScanAudio = new Audio('/assets/audio/barcode-scan.wav');
+      window.__barcodeScanAudio.preload = 'auto';
+      window.__barcodeScanAudio.load();
+    }
+  } catch (e) {
+    console.warn('Audio preload failed:', e);
+  }
 
   renderLayout('products/add.html');
   if (window.applyLanguage) window.applyLanguage();
@@ -758,7 +770,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     await stopScanner();
 
     // صوت تأكيد نجاح قراءة الباركود مباشرة بعد إغلاق الكاميرا.
-    // لا يوجد أي تأخير مضاف قبل البحث أو تعبئة الحقول.
+    // الصوت مُحمَّل مسبقًا (preload) — لا تنافس مع الشبكة.
     playBarcodeSound();
 
     hideAlerts();
