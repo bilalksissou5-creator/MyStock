@@ -12,7 +12,8 @@
 // ✅ saveAllBtn: تحديث sku + image_url عند المطابقة
 // ✅ saveAllBtn: مطابقة بالاسم فقط كـ fallback
 // ✅ lookupProductByBarcode: توازي كامل + timeout 2.5s + first-wins
-// ✅ [تحديث] handleScan: إزالة رسائل التأكيد/الخطأ المُضافة
+// ✅ handleScan: إزالة رسائل التأكيد/الخطأ المُضافة
+// ✅ [جديد] صوت ماسح الباركود (square 2800Hz)
 // ============================================
 
 async function lookupProductByBarcode(barcode, organizationId, opts = {}) {
@@ -283,6 +284,44 @@ function suggestFromBarcode(barcode) {
 
   const country = countryMap[prefix3] || countryMap[prefix2] || 'غير معروف';
   return { country, prefix: prefix3 };
+}
+
+// ============================================
+// ✅ [جديد] صوت ماسح الباركود — مثل ماسحات المتاجر
+// square wave 2800Hz — يفحص scanner_sound في localStorage
+// ============================================
+function playBarcodeSound() {
+  // احترام الإعداد
+  if (localStorage.getItem('scanner_sound') === 'false') {
+    return;
+  }
+
+  try {
+    const ctx = window.__scanAudioCtx ||
+      new (window.AudioContext || window.webkitAudioContext)();
+    window.__scanAudioCtx = ctx;
+    if (ctx.state === 'suspended') ctx.resume();
+
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+
+    osc.type = 'square';
+    osc.frequency.setValueAtTime(2800, now);
+
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.exponentialRampToValueAtTime(0.25, now + 0.002);
+    gain.gain.setValueAtTime(0.25, now + 0.14);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+
+    osc.start(now);
+    osc.stop(now + 0.16);
+  } catch (e) {
+    console.warn('Barcode sound failed:', e);
+  }
 }
 
 document.addEventListener('DOMContentLoaded', async () => {
@@ -607,6 +646,9 @@ document.addEventListener('DOMContentLoaded', async () => {
   async function handleScan(barcode) {
     const value = String(barcode).trim();
     if (!value) return;
+
+    // ✅ [جديد] صوت المسح فور اكتشاف الباركود
+    playBarcodeSound();
 
     await stopScanner();
     hideAlerts();

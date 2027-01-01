@@ -1,5 +1,6 @@
 // ============================================
 // صفحة إعدادات الإشعارات (كود كامل ومترجم)
+// ✅ [جديد] صوت ماسح الباركود (مفتاح مستقل)
 // ============================================
 document.addEventListener('DOMContentLoaded', async () => {
   const user = await requireAuth();
@@ -16,6 +17,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   const masterOn = localStorage.getItem('notif_master') !== 'false';
   const soundOn = localStorage.getItem('notif_sound') !== 'false';
   const vibrateOn = localStorage.getItem('notif_vibrate') !== 'false';
+  // ✅ [جديد] قراءة إعداد صوت ماسح الباركود
+  const scannerSoundOn = localStorage.getItem('scanner_sound') !== 'false';
   
   // دالة لجلب اسم النغمة مترجماً
   function getCurrentToneName() {
@@ -104,6 +107,23 @@ document.addEventListener('DOMContentLoaded', async () => {
         </button>
       </div>
 
+      <!-- ✅ [جديد] 4. صوت ماسح الباركود -->
+      <div class="settings-card">
+        <div class="settings-item">
+          <div class="settings-item-left">
+            <div class="settings-icon icon-blue"><i class="fas fa-barcode"></i></div>
+            <div class="settings-text">
+              <div class="settings-title">${tr('scanner_sound_title')}</div>
+              <div class="settings-subtitle">${tr('scanner_sound_sub')}</div>
+            </div>
+          </div>
+          <label class="toggle-switch">
+            <input type="checkbox" id="toggle-scanner-sound" ${scannerSoundOn ? 'checked' : ''}>
+            <span class="toggle-slider"></span>
+          </label>
+        </div>
+      </div>
+
     </div>
   `;
 
@@ -146,5 +166,12 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (typeof window.playNotificationAlerts === 'function') {
       window.playNotificationAlerts();
     }
+  });
+
+  // ✅ [جديد] 5. صوت ماسح الباركود — مفتاح مستقل
+  const scannerSoundToggle = document.getElementById('toggle-scanner-sound');
+
+  scannerSoundToggle.addEventListener('change', (e) => {
+    localStorage.setItem('scanner_sound', e.target.checked ? 'true' : 'false');
   });
 });
