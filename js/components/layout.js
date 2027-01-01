@@ -9,8 +9,8 @@
 // ✅ إضافة محرك البحث المحلي الموحد (bindLocalSearch)
 // ✅ سلوك "مثل Google": location.href + replaceState + bfcache
 // ✅ إغلاق السايدبار عند النقر خارجه (الهاتف فقط)
-// ✅ [تصحيح] إغلاق البحث الشامل عند النقر داخل iframe
-// ✅ [تصحيح] فرّغ حقل البحث عند النقر على نتيجة (مثل Google)
+// ✅ إغلاق البحث الشامل عند النقر داخل iframe
+// ✅ [تصحيح] عند النقر على نتيجة → الحقل يُملأ باسمها (مثل Google)
 // ============================================
 
 const ALLOWED_PAGES = [
@@ -707,9 +707,14 @@ async function initGlobalSearch() {
         const url = el.getAttribute('href');
 
         if (url) {
+          // ✅ [تصحيح] ملء حقل البحث باسم النتيجة
+          const titleEl = el.querySelector('.search-result-title');
+          if (titleEl) {
+            input.value = titleEl.textContent.trim();
+          }
+
           saveToHistory(currentQuery);
           hideDropdown();
-          input.value = '';                  // ✅ [تصحيح] فرّغ حقل البحث
 
           window.__navigateIframe(url);
 
@@ -838,7 +843,7 @@ async function initGlobalSearch() {
     if (!e.target.closest('.search')) hideDropdown();
   });
 
-  // ✅ [تصحيح] إغلاق البحث عند النقر داخل iframe
+  // ✅ إغلاق البحث عند النقر داخل iframe
   (function attachIframeSearchClose() {
     const searchIframe = document.getElementById('main-content');
     if (!searchIframe) return;
@@ -883,9 +888,14 @@ async function initGlobalSearch() {
       if (target) {
         const url = target.getAttribute('href');
         if (url) {
+          // ✅ [تصحيح] ملء حقل البحث باسم النتيجة
+          const titleEl = target.querySelector('.search-result-title');
+          if (titleEl) {
+            input.value = titleEl.textContent.trim();
+          }
+
           saveToHistory(currentQuery || input.value);
           hideDropdown();
-          input.value = '';              // ✅ [تصحيح] فرّغ حقل البحث
 
           window.__navigateIframe(url);
 
