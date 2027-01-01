@@ -1,4 +1,3 @@
-
 // ============================================
 // صفحة إضافة منتجات
 // ✅ Skeleton Screen قبل تحميل البيانات
@@ -14,7 +13,7 @@
 // ✅ saveAllBtn: مطابقة بالاسم فقط كـ fallback
 // ✅ lookupProductByBarcode: توازي كامل + timeout 2.5s + first-wins
 // ✅ handleScan: إزالة رسائل التأكيد/الخطأ المُضافة
-// ✅ صوت ماسح الباركود عند العثور الناجح فقط
+// ✅ صوت WAV الحقيقي عند العثور الناجح فقط
 // ============================================
 
 async function lookupProductByBarcode(barcode, organizationId, opts = {}) {
@@ -288,40 +287,37 @@ function suggestFromBarcode(barcode) {
 }
 
 // ============================================
-// صوت ماسح الباركود — مثل ماسحات المتاجر
-// square wave 2800Hz — يفحص scanner_sound في localStorage
+// صوت ماسح الباركود — ملف WAV الحقيقي
+// المسار: /assets/audio/barcode-scan.wav
+// يحترم إعداد scanner_sound
 // ============================================
+
 function playBarcodeSound() {
-  // احترام إعداد التشغيل والإيقاف
   if (localStorage.getItem('scanner_sound') === 'false') {
     return;
   }
 
   try {
-    const ctx = window.__scanAudioCtx ||
-      new (window.AudioContext || window.webkitAudioContext)();
+    if (!window.__barcodeScanAudio) {
+      window.__barcodeScanAudio = new Audio(
+        '/assets/audio/barcode-scan.wav'
+      );
 
-    window.__scanAudioCtx = ctx;
+      window.__barcodeScanAudio.preload = 'auto';
+    }
 
-    if (ctx.state === 'suspended') ctx.resume();
+    const audio = window.__barcodeScanAudio;
 
-    const now = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
+    audio.currentTime = 0;
 
-    osc.connect(gain);
-    gain.connect(ctx.destination);
+    const playPromise = audio.play();
 
-    osc.type = 'square';
-    osc.frequency.setValueAtTime(2800, now);
+    if (playPromise && typeof playPromise.catch === 'function') {
+      playPromise.catch(error => {
+        console.warn('Barcode sound failed:', error);
+      });
+    }
 
-    gain.gain.setValueAtTime(0.001, now);
-    gain.gain.exponentialRampToValueAtTime(0.25, now + 0.002);
-    gain.gain.setValueAtTime(0.25, now + 0.14);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
-
-    osc.start(now);
-    osc.stop(now + 0.16);
   } catch (e) {
     console.warn('Barcode sound failed:', e);
   }
@@ -753,7 +749,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   });
 
   // ═══════════════════════════════════════════════
-  // handleScan — الصوت عند العثور الناجح فقط
+  // handleScan — صوت WAV عند العثور الناجح فقط
   // ═══════════════════════════════════════════════
   async function handleScan(barcode) {
     const value = String(barcode).trim();
@@ -816,7 +812,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         qtyInput.value = '1';
         scannedImageUrl = localProduct.image_url || null;
 
-        // ✅ الصوت عند العثور على المنتج محلياً
+        // ✅ صوت WAV عند العثور على المنتج محلياً
         playBarcodeSound();
 
         console.log('✅ Found locally');
@@ -840,7 +836,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
             qtyInput.value = '1';
 
-            // ✅ الصوت عند العثور على المنتج في الكاش
+            // ✅ صوت WAV عند العثور على المنتج في الكاش
             playBarcodeSound();
 
             console.log('✅ Found in cache');
@@ -877,7 +873,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             } catch (cacheErr) {}
           }
 
-          // ✅ الصوت عند العثور على المنتج في المصادر الخارجية
+          // ✅ صوت WAV عند العثور على المنتج في المصادر الخارجية
           playBarcodeSound();
 
           console.log('✅ Found:', found);
