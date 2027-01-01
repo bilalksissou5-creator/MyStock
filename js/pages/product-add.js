@@ -12,8 +12,7 @@
 // ✅ saveAllBtn: تحديث sku + image_url عند المطابقة
 // ✅ saveAllBtn: مطابقة بالاسم فقط كـ fallback
 // ✅ lookupProductByBarcode: توازي كامل + timeout 2.5s + first-wins
-// ✅ handleScan: بدون رسائل تأكيد/خطأ
-// ✅ [جديد] صوت المسح مثل ماسح المتاجر (Web Audio API)
+// ✅ [تحديث] handleScan: إزالة رسائل التأكيد/الخطأ المُضافة
 // ============================================
 
 async function lookupProductByBarcode(barcode, organizationId, opts = {}) {
@@ -27,7 +26,9 @@ async function lookupProductByBarcode(barcode, organizationId, opts = {}) {
 
   const report = (m) => { if (onProgress) onProgress(m); };
 
-  // 1) كاش محلي
+  // ═══════════════════════════════════════════
+  // 1) كاش محلي (فوري)
+  // ═══════════════════════════════════════════
   if (organizationId && typeof db !== 'undefined') {
     try {
       const result = await Promise.race([
@@ -67,6 +68,9 @@ async function lookupProductByBarcode(barcode, organizationId, opts = {}) {
     }
   };
 
+  // ═══════════════════════════════════════════
+  // 2) جميع المصادر بالتوازي
+  // ═══════════════════════════════════════════
   const results = [];
   let firstGoodResolve = null;
   const firstGoodPromise = new Promise(r => { firstGoodResolve = r; });
@@ -279,40 +283,6 @@ function suggestFromBarcode(barcode) {
 
   const country = countryMap[prefix3] || countryMap[prefix2] || 'غير معروف';
   return { country, prefix: prefix3 };
-}
-
-// ============================================
-// 🔊 [جديد] صوت المسح — مثل ماسح المتاجر
-// 2400Hz — 120ms — Web Audio API (بدون ملفات)
-// ============================================
-function playScanBeep() {
-  try {
-    const ctx = window.__scanAudioCtx ||
-      new (window.AudioContext || window.webkitAudioContext)();
-    window.__scanAudioCtx = ctx;
-
-    if (ctx.state === 'suspended') ctx.resume();
-
-    const now = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(2400, now);
-
-    // Envelope: attack سريع 5ms + decay 120ms
-    gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.exponentialRampToValueAtTime(0.35, now + 0.005);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.12);
-
-    osc.start(now);
-    osc.stop(now + 0.13);
-  } catch (e) {
-    console.warn('Beep failed:', e);
-  }
 }
 
 document.addEventListener('DOMContentLoaded', async () => {
@@ -632,14 +602,11 @@ document.addEventListener('DOMContentLoaded', async () => {
   });
 
   // ═══════════════════════════════════════════════
-  // ✅ handleScan — مع صوت المسح
+  // ✅ handleScan — بدون رسائل تأكيد/خطأ
   // ═══════════════════════════════════════════════
   async function handleScan(barcode) {
     const value = String(barcode).trim();
     if (!value) return;
-
-    // 🔊 صوت المسح فور اكتشاف الباركود (قبل إغلاق الكاميرا)
-    playScanBeep();
 
     await stopScanner();
     hideAlerts();
@@ -732,7 +699,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         }
       } catch (err) { console.warn('Lookup error:', err); }
 
-      // 5) لم يُعثر
+      // 5) لم يُعثر — بلا رسالة للمستخدم
       const hint = suggestFromBarcode(value);
       if (hint && hint.country !== 'غير معروف') {
         console.log('❌ Not found — country hint:', hint.country);
