@@ -1,4 +1,3 @@
-
 // ============================================
 // صفحة إضافة منتجات
 // ✅ Skeleton Screen قبل تحميل البيانات
@@ -14,7 +13,7 @@
 // ✅ saveAllBtn: مطابقة بالاسم فقط كـ fallback
 // ✅ lookupProductByBarcode: توازي كامل + timeout 2.5s + first-wins
 // ✅ handleScan: إزالة رسائل التأكيد/الخطأ المُضافة
-// ✅ صوت WAV الحقيقي عند العثور الناجح فقط
+// ✅ صوت WAV عند نجاح قراءة الباركود مباشرة بعد إغلاق الكاميرا
 // ============================================
 
 async function lookupProductByBarcode(barcode, organizationId, opts = {}) {
@@ -750,16 +749,18 @@ document.addEventListener('DOMContentLoaded', async () => {
   });
 
   // ═══════════════════════════════════════════════
-  // handleScan — صوت WAV عند العثور الناجح فقط
+  // handleScan — صوت تأكيد النجاح مباشرة بعد إغلاق الكاميرا
   // ═══════════════════════════════════════════════
   async function handleScan(barcode) {
     const value = String(barcode).trim();
     if (!value) return;
 
-    // لا نشغل الصوت هنا.
-    // الصوت يصدر فقط بعد العثور على المنتج بنجاح.
-
     await stopScanner();
+
+    // صوت تأكيد نجاح قراءة الباركود مباشرة بعد إغلاق الكاميرا.
+    // لا يوجد أي تأخير مضاف قبل البحث أو تعبئة الحقول.
+    playBarcodeSound();
+
     hideAlerts();
 
     skuInput.value = value;
@@ -811,9 +812,6 @@ document.addEventListener('DOMContentLoaded', async () => {
         qtyInput.value = '1';
         scannedImageUrl = localProduct.image_url || null;
 
-        // ✅ صوت WAV عند العثور على المنتج محلياً
-        playBarcodeSound();
-
         console.log('✅ Found locally');
         return;
       }
@@ -834,9 +832,6 @@ document.addEventListener('DOMContentLoaded', async () => {
             if (cached.image_url) scannedImageUrl = cached.image_url;
 
             qtyInput.value = '1';
-
-            // ✅ صوت WAV عند العثور على المنتج في الكاش
-            playBarcodeSound();
 
             console.log('✅ Found in cache');
             return;
@@ -872,9 +867,6 @@ document.addEventListener('DOMContentLoaded', async () => {
             } catch (cacheErr) {}
           }
 
-          // ✅ صوت WAV عند العثور على المنتج في المصادر الخارجية
-          playBarcodeSound();
-
           console.log('✅ Found:', found);
           return;
         }
@@ -883,7 +875,6 @@ document.addEventListener('DOMContentLoaded', async () => {
       }
 
       // 5) لم يُعثر — بلا رسالة للمستخدم
-      // لا يصدر أي صوت في هذه الحالة.
       const hint = suggestFromBarcode(value);
 
       if (hint && hint.country !== 'غير معروف') {
