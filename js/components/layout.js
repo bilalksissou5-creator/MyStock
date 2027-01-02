@@ -10,7 +10,9 @@
 // ✅ سلوك "مثل Google": location.href + replaceState + bfcache
 // ✅ إغلاق السايدبار عند النقر خارجه (الهاتف فقط)
 // ✅ إغلاق البحث الشامل عند النقر داخل iframe
-// ✅ [تصحيح] عند النقر على نتيجة → الحقل يُملأ باسمها (مثل Google)
+// ✅ عند النقر على نتيجة → الحقل يُملأ باسمها (مثل Google)
+// ✅ [جديد] Cache للنتائج (5 دقائق) — سرعة فورية للبحث المتكرر
+// ✅ [جديد] Cancel in-flight — إلغاء الطلب السابق عند الكتابة السريعة
 // ============================================
 
 const ALLOWED_PAGES = [
@@ -187,7 +189,7 @@ function syncFromIframe() {
   try {
     const iframePath =
       mainIframe.contentWindow.location.pathname +
-      mainIframe.contentWindow.location.search;
+      mainIframe.contentWindow.search;
 
     const parentPath = window.location.pathname + window.location.search;
     if (parentPath !== iframePath) {
@@ -543,6 +545,40 @@ async function initGlobalSearch() {
   let activeIndex = -1;
   let currentQuery = '';
 
+  // ============================================
+  // ✅ [جديد] Cache للنتائج (5 دقائق)
+  // ============================================
+  const searchCache = new Map();
+  const CACHE_TTL = 5 * 60 * 1000; // 5 دقائق
+
+  function getFromCache(query) {
+    const key = query.trim().toLowerCase();
+    const entry = searchCache.get(key);
+    if (!entry) return null;
+    if (Date.now() - entry.time > CACHE_TTL) {
+      searchCache.delete(key);
+      return null;
+    }
+    return entry.results;
+  }
+
+  function saveToCache(query, results) {
+    const key = query.trim().toLowerCase();
+    searchCache.set(key, { time: Date.now(), results });
+    // نظّف الإدخالات القديمة (أكثر من 50)
+    if (searchCache.size > 50) {
+      const oldest = [...searchCache.entries()]
+        .sort((a, b) => a[1].time - b[1].time)
+        .slice(0, 10);
+      oldest.forEach(([k]) => searchCache.delete(k));
+    }
+  }
+
+  // ============================================
+  // ✅ [جديد] Cancel in-flight — إلغاء الطلب السابق
+  // ============================================
+  let searchAbortController = null;
+
   function normArabic(s) {
     return String(s || '')
       .toLowerCase()
@@ -704,29 +740,33 @@ async function initGlobalSearch() {
     dropdown.querySelectorAll('.search-result-item').forEach(el => {
       el.addEventListener('mousedown', (e) => {
         e.preventDefault();
+
         const url = el.getAttribute('href');
+        if (!url) return;
 
-        if (url) {
-          // ✅ [تصحيح] ملء حقل البحث باسم النتيجة
-          const titleEl = el.querySelector('.search-result-title');
-          if (titleEl) {
-            input.value = titleEl.textContent.trim();
-          }
+        // ✅ 1) املأ الحقل باسم النتيجة أولاً
+        const titleEl = el.querySelector('.search-result-title');
+        const resultText = titleEl ? titleEl.textContent.trim() : '';
+        if (resultText) {
+          input.value = resultText;
+          input.blur();
+        }
 
-          saveToHistory(currentQuery);
-          hideDropdown();
+        // ✅ 2) أغلق القائمة
+        hideDropdown();
 
-          window.__navigateIframe(url);
+        // ✅ 3) احفظ في السجل وانتقل
+        saveToHistory(currentQuery);
+        window.__navigateIframe(url);
 
-          document.querySelectorAll('.nav-item').forEach(nav => nav.classList.remove('active'));
+        document.querySelectorAll('.nav-item').forEach(nav => nav.classList.remove('active'));
 
-          const bodyEl = document.getElementById('app-body');
-          if (bodyEl && !window.matchMedia('(max-width: 768px)').matches) {
-            bodyEl.classList.add('sidebar-mini');
-            localStorage.setItem('sidebar_mini', 'true');
-          } else if (bodyEl) {
-            bodyEl.classList.add('sidebar-hidden-mobile');
-          }
+        const bodyEl = document.getElementById('app-body');
+        if (bodyEl && !window.matchMedia('(max-width: 768px)').matches) {
+          bodyEl.classList.add('sidebar-mini');
+          localStorage.setItem('sidebar_mini', 'true');
+        } else if (bodyEl) {
+          bodyEl.classList.add('sidebar-hidden-mobile');
         }
       });
     });
@@ -736,6 +776,21 @@ async function initGlobalSearch() {
     const q = query.trim();
     const normQ = normArabic(q);
     if (normQ.length < 1) { hideDropdown(); return; }
+
+    // ✅ [جديد] افحص الكاش أولاً (نتيجة فورية!)
+    const cached = getFromCache(q);
+    if (cached) {
+      currentQuery = q;
+      renderResults(cached);
+      return;
+    }
+
+    // ✅ [جديد] ألغِ الطلب السابق (إن وُجد)
+    if (searchAbortController) {
+      searchAbortController.abort();
+    }
+    searchAbortController = new AbortController();
+    const signal = searchAbortController.signal;
 
     currentQuery = q;
     dropdown.innerHTML = `<div class="search-loading"><i class="fas fa-spinner fa-spin"></i></div>`;
@@ -757,14 +812,21 @@ async function initGlobalSearch() {
       const term = `%${safeQ}%`;
       const isNumericQuery = /^\d{4,}$/.test(safeQ);
 
+      // ✅ [جديد] استخدم signal للطلبات (قابل للإلغاء)
       const [productsRes, suppliersRes, invoicesRes, receiptsRes, workersRes, barcodesRes] = await Promise.all([
-        db.from('products').select('id, name, sku, qty, category, price').eq('organization_id', orgId).is('deleted_at', null).or(`name.ilike.${term},sku.ilike.${term},category.ilike.${term}`).limit(15),
-        db.from('suppliers').select('id, name, specialty, phone').eq('organization_id', orgId).is('deleted_at', null).or(`name.ilike.${term},specialty.ilike.${term},phone.ilike.${term}`).limit(10),
-        db.from('invoices').select('id, invoice_number, created_at').eq('organization_id', orgId).ilike('invoice_number', term).limit(10),
-        db.from('receipts').select('id, receipt_number, created_at').eq('organization_id', orgId).ilike('receipt_number', term).limit(10),
-        canSeeWorkers ? db.from('profiles').select('id, full_name, role, phone').eq('organization_id', orgId).or(`full_name.ilike.${term},phone.ilike.${term}`).limit(10) : Promise.resolve({ data: [] }),
-        isNumericQuery ? db.from('product_barcodes').select('product_id, barcode').eq('organization_id', orgId).ilike('barcode', term).limit(10) : Promise.resolve({ data: [] })
+        db.from('products').select('id, name, sku, qty, category, price').eq('organization_id', orgId).is('deleted_at', null).or(`name.ilike.${term},sku.ilike.${term},category.ilike.${term}`).limit(15).abortSignal(signal),
+        db.from('suppliers').select('id, name, specialty, phone').eq('organization_id', orgId).is('deleted_at', null).or(`name.ilike.${term},specialty.ilike.${term},phone.ilike.${term}`).limit(10).abortSignal(signal),
+        db.from('invoices').select('id, invoice_number, created_at').eq('organization_id', orgId).ilike('invoice_number', term).limit(10).abortSignal(signal),
+        db.from('receipts').select('id, receipt_number, created_at').eq('organization_id', orgId).ilike('receipt_number', term).limit(10).abortSignal(signal),
+        canSeeWorkers ? db.from('profiles').select('id, full_name, role, phone').eq('organization_id', orgId).or(`full_name.ilike.${term},phone.ilike.${term}`).limit(10).abortSignal(signal) : Promise.resolve({ data: [] }),
+        isNumericQuery ? db.from('product_barcodes').select('product_id, barcode').eq('organization_id', orgId).ilike('barcode', term).limit(10).abortSignal(signal) : Promise.resolve({ data: [] })
       ]);
+
+      // ✅ [جديد] إذا أُلغي الطلب — توقف
+      if (signal.aborted) {
+        console.log('🔍 Search aborted (newer query)');
+        return;
+      }
 
       const productMap = new Map();
       (productsRes.data || []).forEach(p => { productMap.set(p.id, { ...p, _scores: [] }); });
@@ -806,8 +868,16 @@ async function initGlobalSearch() {
         return performShortSearch(shortQ, q, orgId, canSeeWorkers, groups);
       }
 
+      // ✅ [جديد] احفظ في الكاش
+      saveToCache(q, groups);
+
       renderResults(groups);
     } catch (err) {
+      // ✅ [جديد] تجاهل أخطاء الإلغاء
+      if (err?.name === 'AbortError' || signal.aborted) {
+        console.log('🔍 Search aborted');
+        return;
+      }
       console.error('Search error:', err);
       dropdown.innerHTML = `<div class="search-no-results">${tr('search_error', 'خطأ في البحث')}</div>`;
     }
@@ -888,15 +958,19 @@ async function initGlobalSearch() {
       if (target) {
         const url = target.getAttribute('href');
         if (url) {
-          // ✅ [تصحيح] ملء حقل البحث باسم النتيجة
+          // ✅ 1) املأ الحقل باسم النتيجة أولاً
           const titleEl = target.querySelector('.search-result-title');
-          if (titleEl) {
-            input.value = titleEl.textContent.trim();
+          const resultText = titleEl ? titleEl.textContent.trim() : '';
+          if (resultText) {
+            input.value = resultText;
+            input.blur();
           }
 
+          // ✅ 2) أغلق القائمة
           saveToHistory(currentQuery || input.value);
           hideDropdown();
 
+          // ✅ 3) انتقل
           window.__navigateIframe(url);
 
           document.querySelectorAll('.nav-item').forEach(nav => nav.classList.remove('active'));
