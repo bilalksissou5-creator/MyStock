@@ -1,30 +1,35 @@
 // ============================================
 // صفحة إضافة منتجات
-// ✅ Skeleton Screen قبل تحميل البيانات
-// ✅ الحاويات الوهمية بلون مختلف عن العناصر الوهمية
-// ✅ الحفاظ على ترتيب الهاتف والشاشات الكبيرة
-// ✅ المسح يملأ الحقول فقط (الإضافة عبر زر "تم")
-// ✅ إصلاح تفريغ حقل الفئة بعد الإضافة
-// ✅ ربط حركة المخزون بالفاتورة (invoice_id)
-// ✅ الذاكرة المؤقتة (barcode_cache) لتسريع المسح المتكرر
-// ✅ استنتاج بلد الصنع من بادئة الباركود (GS1)
-// ✅ addToCart async + جلب صورة من منتج موجود بنفس الاسم
-// ✅ saveAllBtn: تحديث sku + image_url عند المطابقة
-// ✅ saveAllBtn: مطابقة بالاسم فقط كـ fallback
-// ✅ lookupProductByBarcode: توازي كامل + timeout 2.5s + first-wins
-// ✅ handleScan: إزالة رسائل التأكيد/الخطأ المُضافة
-// ✅ صوت WAV عند نجاح قراءة الباركود مباشرة بعد إغلاق الكاميرا
-// ✅ [إصلاح] preload الصوت — يمنع تنافسه مع الـ API عند المسح
-// ✅ [إصلاح] دمج brand + name لتسمية أوضح (Sidi Ali - Eau minérale naturelle)
-// ✅ [إصلاح] اختيار الفئة الأكثر تحديدًا (الأخيرة) من Open*Facts
+// ✅ Skeleton Screen + كل الميزات السابقة
+// ✅ [تحسين] TIMEOUT = 5000ms (بدل 2500)
+// ✅ [تحسين] first-wins ذكي (فقط للنتيجة الكاملة)
+// ✅ [تحسين] mergeResults بأولوية المصادر
+// ✅ [جديد] EZ Catalog (87 مصدرًا)
+// ✅ [جديد] User-Agent في Open*Facts
+// ✅ [جديد] apizero endpoint محدّث
 // ============================================
 
 // ============================================
-// ✅ [جديد] دمج العلامة + الاسم
-// مثال: name="Eau minérale naturelle", brand="Sidi Ali"
-//    → "Sidi Ali - Eau minérale naturelle"
-// مثال: name="Sidi Ali Water", brand="Sidi Ali"
-//    → "Sidi Ali Water" (لا يكرر)
+// ✅ أولوية المصادر (الأعلى = الأدق)
+// ============================================
+const SOURCE_PRIORITY = {
+  'local-cache': 100,
+  'openfoodfacts': 10,
+  'openbeautyfacts': 10,
+  'openpetfoodfacts': 9,
+  'openproductsfacts': 9,
+  'ez-catalog': 9,
+  'upcitemdb': 8,
+  'google-books': 8,
+  'apizero': 7,
+  'si5-global': 6,
+  'tn3w': 5,
+  'tingbok': 5,
+  'barcodesgg': 5,
+};
+
+// ============================================
+// ✅ دمج العلامة + الاسم
 // ============================================
 function buildDisplayName(name, brand) {
   const n = String(name || '').trim();
@@ -37,9 +42,7 @@ function buildDisplayName(name, brand) {
 }
 
 // ============================================
-// ✅ [جديد] اختيار الفئة الأكثر تحديدًا
-// Open*Facts: categories="Boissons, Eaux, Eaux minérales"
-//    → "Eaux minérales" (الأخيرة = الأخص)
+// ✅ اختيار الفئة الأكثر تحديدًا
 // ============================================
 function pickBestCategory(categoriesStr) {
   if (!categoriesStr) return '';
@@ -47,14 +50,41 @@ function pickBestCategory(categoriesStr) {
   return cats.length ? cats[cats.length - 1] : '';
 }
 
+// ============================================
+// ✅ دمج النتائج بأولوية المصادر
+// ============================================
+function mergeResults(results) {
+  const sorted = [...results].sort((a, b) => {
+    const pa = SOURCE_PRIORITY[a.source] || 0;
+    const pb = SOURCE_PRIORITY[b.source] || 0;
+    return pb - pa;
+  });
+
+  const brandVal = (sorted.find(r => r.brand?.trim())?.brand || '').trim();
+  const nameVal = (sorted.find(r => r.name?.trim())?.name || '').trim();
+
+  return {
+    source: sorted.map(r => r.source).join('+'),
+    detectedType: sorted[0]?.detectedType || 'general',
+    name: buildDisplayName(nameVal, brandVal),
+    brand: brandVal,
+    category: sorted.find(r => r.category?.trim())?.category || '',
+    image: sorted.find(r => r.image?.trim())?.image || '',
+    quantity: sorted.find(r => r.quantity?.trim())?.quantity || ''
+  };
+}
+
+// ============================================
+// ✅ lookupProductByBarcode — محسّن
+// ============================================
 async function lookupProductByBarcode(barcode, organizationId, opts = {}) {
   const code = String(barcode).trim();
   if (!code) return null;
 
   const { onProgress } = opts;
-  const TIMEOUT = 2500;
+  const TIMEOUT = 5000;
 
-  console.log('🔍 Fast parallel lookup:', code);
+  console.log('🔍 Waterfall lookup:', code);
 
   const report = (m) => { if (onProgress) onProgress(m); };
 
@@ -75,7 +105,6 @@ async function lookupProductByBarcode(barcode, organizationId, opts = {}) {
       const cached = result?.data;
       if (cached && (cached.name || cached.brand)) {
         console.log('✅ من الكاش المحلي');
-        // ✅ [إصلاح] دمج العلامة + الاسم عند القراءة من الكاش
         return {
           source: 'local-cache',
           detectedType: 'general',
@@ -108,10 +137,13 @@ async function lookupProductByBarcode(barcode, organizationId, opts = {}) {
   let firstGoodResolve = null;
   const firstGoodPromise = new Promise(r => { firstGoodResolve = r; });
 
+  const isComplete = (r) =>
+    r && r.name?.trim() && r.brand?.trim() && r.category?.trim() && r.image?.trim();
+
   const addResult = (r) => {
     if (!r || (!r.name && !r.brand)) return;
     results.push(r);
-    if (firstGoodResolve && r.name && r.image) {
+    if (firstGoodResolve && isComplete(r)) {
       firstGoodResolve();
       firstGoodResolve = null;
     }
@@ -129,7 +161,8 @@ async function lookupProductByBarcode(barcode, organizationId, opts = {}) {
       (async () => {
         try {
           const res = await fetchWithTimeout(
-            `https://${domain}/api/v2/product/${encodeURIComponent(code)}.json`
+            `https://${domain}/api/v2/product/${encodeURIComponent(code)}.json`,
+            { headers: { 'User-Agent': 'MyStock/1.0 (contact@mystock.app)' } }
           );
           if (!res.ok) return;
           const json = await res.json();
@@ -139,7 +172,6 @@ async function lookupProductByBarcode(barcode, organizationId, opts = {}) {
               source, detectedType: label,
               name: p.product_name_ar || p.product_name || p.product_name_en || '',
               brand: p.brands || '',
-              // ✅ [إصلاح] الفئة الأكثر تحديدًا (الأخيرة بدل الأولى)
               category: pickBestCategory(p.categories),
               image: p.image_front_url || p.image_url || '',
               quantity: p.quantity || ''
@@ -148,6 +180,28 @@ async function lookupProductByBarcode(barcode, organizationId, opts = {}) {
         } catch (e) {}
       })()
     ),
+
+    (async () => {
+      const ezKey = localStorage.getItem('ez_catalog_key') || '';
+      if (!ezKey) return;
+      try {
+        const res = await fetchWithTimeout(
+          `https://api.ez-catalog.huggian.com/v1/products/barcode/${encodeURIComponent(code)}`,
+          { headers: { 'X-Api-Key': ezKey } }
+        );
+        if (!res.ok) return;
+        const item = await res.json();
+        if (item && (item.name || item.brand)) {
+          addResult({
+            source: 'ez-catalog', detectedType: 'general',
+            name: item.name || '', brand: item.brand || '',
+            category: item.category || '',
+            image: item.image || item.image_url || '',
+            quantity: item.quantity || ''
+          });
+        }
+      } catch (e) {}
+    })(),
 
     (async () => {
       try {
@@ -234,18 +288,19 @@ async function lookupProductByBarcode(barcode, organizationId, opts = {}) {
       if (!key) return;
       try {
         const res = await fetchWithTimeout(
-          `https://v1.apizero.cn/api/barcode-lookup?barcode=${encodeURIComponent(code)}`,
+          `https://v1.apizero.cn/api/barcode-gs1?code=${encodeURIComponent(code)}`,
           { headers: { Authorization: `Bearer ${key}` } }
         );
         if (!res.ok) return;
         const json = await res.json();
-        if (json.code === 0 && json.data?.found) {
-          const d = json.data;
+        if (json && (json.name || json.general_name)) {
           addResult({
             source: 'apizero', detectedType: 'general',
-            name: d.name || '', brand: d.brand || '',
-            category: d.category || '', image: '',
-            quantity: d.spec || ''
+            name: json.name || json.general_name || '',
+            brand: json.manufacturer || '',
+            category: '',
+            image: '',
+            quantity: json.net_content || ''
           });
         }
       } catch (e) {}
@@ -267,7 +322,8 @@ async function lookupProductByBarcode(barcode, organizationId, opts = {}) {
             name: item.nome || item.descricao || '',
             brand: item.marca || '',
             category: item.categoria || '',
-            image: item.imagem || '', quantity: ''
+            image: item.imagem || '',
+            quantity: ''
           });
         }
       } catch (e) {}
@@ -285,26 +341,14 @@ async function lookupProductByBarcode(barcode, organizationId, opts = {}) {
     return null;
   }
 
-  // ✅ [إصلاح] دمج العلامة + الاسم
-  const primaryType = results[0]?.detectedType || 'general';
-  const brandVal = (results.find(r => r.brand?.trim())?.brand || '').trim();
-  const nameVal = (results.find(r => r.name?.trim())?.name || '').trim();
-  const displayName = buildDisplayName(nameVal, brandVal);
-
-  const merged = {
-    source: results.map(r => r.source).join('+'),
-    detectedType: primaryType,
-    name: displayName,
-    brand: brandVal,
-    category: results.find(r => r.category?.trim())?.category || '',
-    image: results.find(r => r.image?.trim())?.image || '',
-    quantity: results.find(r => r.quantity?.trim())?.quantity || ''
-  };
-
-  console.log('🔀 Merged:', merged);
+  const merged = mergeResults(results);
+  console.log('🔀 Merged (by priority):', merged);
   return merged;
 }
 
+// ============================================
+// ✅ استنتاج بلد الصنع من بادئة GS1
+// ============================================
 function suggestFromBarcode(barcode) {
   const code = String(barcode).replace(/\D/g, '');
   if (code.length < 8) return null;
@@ -325,9 +369,8 @@ function suggestFromBarcode(barcode) {
 }
 
 // ============================================
-// صوت ماسح الباركود — ملف WAV الحقيقي
+// صوت ماسح الباركود
 // ============================================
-
 function playBarcodeSound() {
   if (localStorage.getItem('scanner_sound') === 'false') {
     return;
@@ -362,7 +405,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   const user = await requireAuth();
   if (!user) return;
 
-  // ✅ [إصلاح] Preload barcode sound
+  // ✅ Preload barcode sound
   try {
     if (!window.__barcodeScanAudio) {
       window.__barcodeScanAudio = new Audio('/assets/audio/barcode-scan.wav');
@@ -585,209 +628,111 @@ document.addEventListener('DOMContentLoaded', async () => {
   let currentFacingMode = 'environment';
   let lastScannedBarcode = '';
 
-  function showErr(msg) {
-    errBox.textContent = msg;
-    errBox.style.display = 'block';
-    successBox.style.display = 'none';
-  }
-
-  function showSuccess(msg) {
-    successBox.textContent = msg;
-    successBox.style.display = 'block';
-    errBox.style.display = 'none';
-  }
-
-  function hideAlerts() {
-    errBox.style.display = 'none';
-    successBox.style.display = 'none';
-  }
+  function showErr(msg) { errBox.textContent = msg; errBox.style.display = 'block'; successBox.style.display = 'none'; }
+  function showSuccess(msg) { successBox.textContent = msg; successBox.style.display = 'block'; errBox.style.display = 'none'; }
+  function hideAlerts() { errBox.style.display = 'none'; successBox.style.display = 'none'; }
 
   function showSuggestions(filter) {
     const q = filter.trim().toLowerCase();
-
-    if (q.length < 1) {
-      suggestions.innerHTML = '';
-      suggestions.style.display = 'none';
-      return;
-    }
-
-    const filtered = (suppliers ?? [])
-      .filter(s => (s.name ?? '').toLowerCase().includes(q))
-      .slice(0, 5);
-
-    const exactMatch = (suppliers ?? [])
-      .some(s => (s.name ?? '').toLowerCase() === q);
-
+    if (q.length < 1) { suggestions.innerHTML = ''; suggestions.style.display = 'none'; return; }
+    const filtered = (suppliers ?? []).filter(s => (s.name ?? '').toLowerCase().includes(q)).slice(0, 5);
+    const exactMatch = (suppliers ?? []).some(s => (s.name ?? '').toLowerCase() === q);
     let html = filtered.map(s => `
       <div class="suggestion-card" data-id="${escapeHtml(s.id)}" data-name="${escapeHtml(s.name)}" data-specialty="${escapeHtml(s.specialty ?? '')}">
         <div class="suggestion-image"><i class="fas fa-truck"></i></div>
-        <div class="suggestion-info">
-          <strong>${escapeHtml(s.name)}</strong>
-          ${s.specialty ? `<span class="suggestion-sku">${escapeHtml(s.specialty)}</span>` : ''}
-        </div>
+        <div class="suggestion-info"><strong>${escapeHtml(s.name)}</strong>${s.specialty ? `<span class="suggestion-sku">${escapeHtml(s.specialty)}</span>` : ''}</div>
       </div>
     `).join('');
-
     if (!exactMatch && filter.trim()) {
       html += `<div class="suggestion-card new-supplier" data-new="true" data-name="${escapeHtml(filter.trim())}">
-        <div class="suggestion-image" style="background:#dcfce7;color:#16a34a;">
-          <i class="fas fa-plus"></i>
-        </div>
-        <div class="suggestion-info">
-          <strong>${tr('prod_add_new_supplier')}</strong>
-          <span class="suggestion-sku">"${escapeHtml(filter.trim())}"</span>
-        </div>
+        <div class="suggestion-image" style="background:#dcfce7;color:#16a34a;"><i class="fas fa-plus"></i></div>
+        <div class="suggestion-info"><strong>${tr('prod_add_new_supplier')}</strong><span class="suggestion-sku">"${escapeHtml(filter.trim())}"</span></div>
       </div>`;
     }
-
     suggestions.innerHTML = html || `<div class="suggestion-empty">${tr('prod_add_no_results')}</div>`;
     suggestions.style.display = 'block';
-
     suggestions.querySelectorAll('.suggestion-card').forEach(card => {
       card.addEventListener('pointerdown', (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-
+        e.preventDefault(); e.stopPropagation();
         const newId = card.dataset.new === 'true' ? null : card.dataset.id;
         const newName = card.dataset.name;
-
         if (currentSupplierId !== newId && addedProducts.length > 0) {
           const ok = confirm(tr('prod_add_supplier_change_warn', 'تغيير المورد سيمسح المنتجات المضافة. متابعة؟'));
-          if (!ok) {
-            suggestions.style.display = 'none';
-            return;
-          }
-
-          addedProducts.length = 0;
-          renderAddedProducts();
+          if (!ok) { suggestions.style.display = 'none'; return; }
+          addedProducts.length = 0; renderAddedProducts();
         }
-
         if (card.dataset.new === 'true') {
-          selectedSupplier = null;
-          supplierInput.value = newName;
-          supplierIdInput.value = '';
-          supplierInput.dataset.isNew = 'true';
-          supplierInput.dataset.newName = newName;
-          currentSupplierId = null;
-          categoryInput.value = '';
+          selectedSupplier = null; supplierInput.value = newName; supplierIdInput.value = '';
+          supplierInput.dataset.isNew = 'true'; supplierInput.dataset.newName = newName;
+          currentSupplierId = null; categoryInput.value = '';
         } else {
           selectedSupplier = (suppliers ?? []).find(s => s.id === newId) || null;
-          supplierInput.value = newName;
-          supplierIdInput.value = newId;
-          supplierInput.dataset.isNew = 'false';
-          supplierInput.dataset.newName = '';
+          supplierInput.value = newName; supplierIdInput.value = newId;
+          supplierInput.dataset.isNew = 'false'; supplierInput.dataset.newName = '';
           currentSupplierId = newId;
-
-          if (selectedSupplier?.specialty) {
-            categoryInput.value = selectedSupplier.specialty;
-          }
+          if (selectedSupplier?.specialty) categoryInput.value = selectedSupplier.specialty;
         }
-
         suggestions.style.display = 'none';
       });
     });
   }
 
   supplierInput.addEventListener('input', () => {
-    selectedSupplier = null;
-    supplierIdInput.value = '';
-    supplierInput.dataset.isNew = 'false';
-    supplierInput.dataset.newName = '';
+    selectedSupplier = null; supplierIdInput.value = '';
+    supplierInput.dataset.isNew = 'false'; supplierInput.dataset.newName = '';
     showSuggestions(supplierInput.value);
   });
 
   document.addEventListener('pointerdown', (e) => {
-    if (!e.target.closest('.supplier-group')) {
-      suggestions.style.display = 'none';
-    }
+    if (!e.target.closest('.supplier-group')) suggestions.style.display = 'none';
   });
 
   async function startCameraWithMode(mode) {
-    if (html5QrCode) {
-      try {
-        await html5QrCode.stop();
-        await html5QrCode.clear();
-      } catch (e) {}
-    }
-
+    if (html5QrCode) { try { await html5QrCode.stop(); await html5QrCode.clear(); } catch (e) {} }
     scannerReader.innerHTML = '';
     html5QrCode = new Html5Qrcode('scanner-reader');
-
     const qrSize = Math.max(125, Math.min(180, Math.floor(window.innerWidth * 0.6)));
-    const config = {
-      fps: 10,
-      qrbox: { width: qrSize, height: qrSize },
-      aspectRatio: 1.0
-    };
-
-    await html5QrCode.start(
-      { facingMode: mode },
-      config,
+    const config = { fps: 10, qrbox: { width: qrSize, height: qrSize }, aspectRatio: 1.0 };
+    await html5QrCode.start({ facingMode: mode }, config,
       async (decodedText) => {
         if (isScanning) return;
         isScanning = true;
-
-        try {
-          await handleScan(decodedText);
-        } finally {
-          isScanning = false;
-        }
+        try { await handleScan(decodedText); }
+        finally { isScanning = false; }
       },
       () => {}
     );
   }
 
   async function startScanner() {
-    if (typeof Html5Qrcode === 'undefined') {
-      showErr(tr('prod_add_scanner_err', 'Scanner library not loaded'));
-      return;
-    }
-
+    if (typeof Html5Qrcode === 'undefined') { showErr(tr('prod_add_scanner_err', 'Scanner library not loaded')); return; }
     scannerModal.style.display = 'flex';
     scannerHint.textContent = tr('prod_add_scan_hint');
-
-    try {
-      await startCameraWithMode(currentFacingMode);
-    } catch (err) {
+    try { await startCameraWithMode(currentFacingMode); }
+    catch (err) {
       showErr(tr('prod_add_camera_err', 'Camera error') + ' ' + (err.message || ''));
       scannerModal.style.display = 'none';
-
-      if (html5QrCode) {
-        try {
-          await html5QrCode.clear();
-        } catch (e) {}
-        html5QrCode = null;
-      }
+      if (html5QrCode) { try { await html5QrCode.clear(); } catch (e) {} html5QrCode = null; }
     }
   }
 
   async function stopScanner() {
-    if (html5QrCode) {
-      try {
-        await html5QrCode.stop();
-        await html5QrCode.clear();
-      } catch (e) {}
-      html5QrCode = null;
-    }
+    if (html5QrCode) { try { await html5QrCode.stop(); await html5QrCode.clear(); } catch (e) {} html5QrCode = null; }
     scannerModal.style.display = 'none';
   }
 
   scannerFlipBtn.addEventListener('click', async () => {
     if (!html5QrCode) return;
     currentFacingMode = currentFacingMode === 'environment' ? 'user' : 'environment';
-
-    try {
-      await startCameraWithMode(currentFacingMode);
-    } catch (err) {
+    try { await startCameraWithMode(currentFacingMode); }
+    catch (err) {
       currentFacingMode = currentFacingMode === 'environment' ? 'user' : 'environment';
-      try {
-        await startCameraWithMode(currentFacingMode);
-      } catch (e) {}
+      try { await startCameraWithMode(currentFacingMode); } catch (e) {}
     }
   });
 
   // ═══════════════════════════════════════════════
-  // handleScan — مع الإصلاحات
+  // handleScan
   // ═══════════════════════════════════════════════
   async function handleScan(barcode) {
     const value = String(barcode).trim();
@@ -803,13 +748,11 @@ document.addEventListener('DOMContentLoaded', async () => {
     lastScannedBarcode = value;
 
     try {
-      // 1) محلي: products.sku
       let { data: localProduct } = await db
         .from('products').select('*')
         .eq('organization_id', organizationId).eq('sku', value)
         .limit(1).maybeSingle();
 
-      // 2) محلي: product_barcodes
       if (!localProduct && hasBarcodeTable) {
         const { data: aliasRow } = await db
           .from('product_barcodes').select('product_id')
@@ -831,7 +774,6 @@ document.addEventListener('DOMContentLoaded', async () => {
         return;
       }
 
-      // 3) الكاش
       if (hasCacheTable) {
         try {
           const { data: cached } = await db
@@ -840,7 +782,6 @@ document.addEventListener('DOMContentLoaded', async () => {
             .maybeSingle();
 
           if (cached) {
-            // ✅ [إصلاح] دمج العلامة + الاسم عند القراءة من الكاش
             const displayName = buildDisplayName(cached.name, cached.brand);
             if (displayName) nameInput.value = displayName;
             if (cached.category) categoryInput.value = cached.category;
@@ -849,12 +790,9 @@ document.addEventListener('DOMContentLoaded', async () => {
             console.log('✅ Found in cache');
             return;
           }
-        } catch (e) {
-          console.warn('Cache read error:', e);
-        }
+        } catch (e) { console.warn('Cache read error:', e); }
       }
 
-      // 4) جميع المصادر بالتوازي
       try {
         const found = await lookupProductByBarcode(value, organizationId, {});
 
@@ -867,13 +805,10 @@ document.addEventListener('DOMContentLoaded', async () => {
           if (hasCacheTable) {
             try {
               await db.from('barcode_cache').upsert({
-                barcode: value,
-                organization_id: organizationId,
-                name: found.name || '',
-                brand: found.brand || '',
+                barcode: value, organization_id: organizationId,
+                name: found.name || '', brand: found.brand || '',
                 category: found.category || '',
-                image_url: found.image || '',
-                quantity: found.quantity || '',
+                image_url: found.image || '', quantity: found.quantity || '',
                 source: found.source
               }, { onConflict: 'barcode' });
             } catch (cacheErr) {}
@@ -882,11 +817,8 @@ document.addEventListener('DOMContentLoaded', async () => {
           console.log('✅ Found:', found);
           return;
         }
-      } catch (err) {
-        console.warn('Lookup error:', err);
-      }
+      } catch (err) { console.warn('Lookup error:', err); }
 
-      // 5) لم يُعثر
       const hint = suggestFromBarcode(value);
       if (hint && hint.country !== 'غير معروف') {
         console.log('❌ Not found — country hint:', hint.country);
@@ -909,58 +841,39 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   function renderAddedProducts() {
     if (addedProducts.length === 0) {
-      addedContainer.innerHTML = `
-        <div class="empty-added">
-          <i class="fas fa-box-open"></i>
-          <p>${tr('prod_add_empty')}</p>
-        </div>
-      `;
-      updateSummary();
-      return;
+      addedContainer.innerHTML = `<div class="empty-added"><i class="fas fa-box-open"></i><p>${tr('prod_add_empty')}</p></div>`;
+      updateSummary(); return;
     }
-
     addedContainer.innerHTML = addedProducts.map((p, index) => {
       const barcodes = (p.skus && p.skus.length) ? p.skus : (p.sku ? [p.sku] : []);
       const barcodeTags = barcodes.map(b => `<code class="barcode-tag">${escapeHtml(b)}</code>`).join(' ');
       const imgHtml = p.image_url
         ? `<img src="${escapeHtml(p.image_url)}" alt="${escapeHtml(p.name)}"><i class="fas fa-box-open" style="display:none;"></i>`
         : `<i class="fas fa-box-open"></i>`;
-
       return `<div class="added-product-card">
         <div class="added-product-image">${imgHtml}</div>
-        <div class="added-product-info">
-          <strong>${escapeHtml(p.name)}</strong>
-          <span>${p.category ? escapeHtml(p.category) + ' • ' : ''}${barcodeTags}</span>
-        </div>
+        <div class="added-product-info"><strong>${escapeHtml(p.name)}</strong><span>${p.category ? escapeHtml(p.category) + ' • ' : ''}${barcodeTags}</span></div>
         <div class="added-product-stats">
           <div class="stat-mini"><span>${tr('products_qty')}</span><b>${Number(p.qty)}</b></div>
           <div class="stat-mini"><span>${tr('products_price')}</span><b>${Number(p.price).toFixed(2)}</b></div>
           <div class="stat-mini highlight"><span>${tr('products_total')}</span><b>${(Number(p.qty) * Number(p.price)).toFixed(2)}</b></div>
         </div>
-        <button type="button" class="added-product-delete" data-index="${index}" title="${tr('prod_add_delete')}">
-          <i class="fas fa-xmark"></i>
-        </button>
+        <button type="button" class="added-product-delete" data-index="${index}" title="${tr('prod_add_delete')}"><i class="fas fa-xmark"></i></button>
       </div>`;
     }).join('');
-
     addedContainer.querySelectorAll('.added-product-delete').forEach(btn => {
       btn.addEventListener('pointerdown', (e) => {
-        e.preventDefault();
-        e.stopPropagation();
+        e.preventDefault(); e.stopPropagation();
         addedProducts.splice(Number(btn.dataset.index), 1);
         renderAddedProducts();
       });
     });
-
     updateSummary();
   }
 
   function updateSummary() {
     let totalQty = 0, totalValue = 0;
-    addedProducts.forEach(p => {
-      totalQty += Number(p.qty);
-      totalValue += Number(p.qty) * Number(p.price);
-    });
+    addedProducts.forEach(p => { totalQty += Number(p.qty); totalValue += Number(p.qty) * Number(p.price); });
     document.getElementById('sum-rows').textContent = addedProducts.length;
     document.getElementById('sum-qty').textContent = totalQty;
     document.getElementById('sum-total').textContent = totalValue.toFixed(2);
@@ -968,9 +881,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   async function addToCart() {
     if (doneBtn.dataset.busy === '1' || doneBtn.disabled) return;
-    doneBtn.dataset.busy = '1';
-    doneBtn.disabled = true;
-
+    doneBtn.dataset.busy = '1'; doneBtn.disabled = true;
     try {
       hideAlerts();
       const name = nameInput.value.trim();
@@ -1029,8 +940,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       renderAddedProducts();
 
     } finally {
-      doneBtn.dataset.busy = '';
-      doneBtn.disabled = false;
+      doneBtn.dataset.busy = ''; doneBtn.disabled = false;
     }
   }
 
@@ -1126,84 +1036,54 @@ document.addEventListener('DOMContentLoaded', async () => {
         }
 
         let productId;
-
         if (matchedProduct) {
           productId = matchedProduct.id;
           const newQty = Number(matchedProduct.qty || 0) + Number(p.qty);
           const updateData = { invoice_id: invoiceNumber, qty: newQty };
-
           const realBarcode = allBarcodes.find(bc => bc && !String(bc).startsWith('SKU-'));
           if (realBarcode && (!matchedProduct.sku || String(matchedProduct.sku).startsWith('SKU-'))) {
             updateData.sku = realBarcode;
           }
           if (!matchedProduct.image_url && p.image_url) updateData.image_url = p.image_url;
-
           const { error: updErr } = await db.from('products').update(updateData).eq('id', productId);
           if (updErr) throw new Error(tr('prod_add_err_link') + ' ' + updErr.message);
-
         } else {
-          const { data: newProduct, error: insertError } = await db
-            .from('products').insert({
-              organization_id: profile.organization_id,
-              name: p.name,
-              supplier_id: finalSupplierId,
-              sku: p.sku,
-              qty: Number(p.qty),
-              price: Number(p.price),
-              category: p.category || null,
-              image_url: p.image_url || null,
-              invoice_id: invoiceNumber,
-              created_by: authUser.id
-            }).select().single();
+          const { data: newProduct, error: insertError } = await db.from('products').insert({
+            organization_id: profile.organization_id, name: p.name,
+            supplier_id: finalSupplierId, sku: p.sku, qty: Number(p.qty),
+            price: Number(p.price), category: p.category || null,
+            image_url: p.image_url || null, invoice_id: invoiceNumber, created_by: authUser.id
+          }).select().single();
           if (insertError) throw new Error(tr('prod_add_err_insert') + ' ' + insertError.message);
           productId = newProduct.id;
         }
 
         if (hasBarcodeTable && allBarcodes.length) {
           const aliasRows = allBarcodes.map((bc, i) => ({
-            organization_id: profile.organization_id,
-            product_id: productId,
-            barcode: bc,
-            is_primary: i === 0,
-            source: 'scan'
+            organization_id: profile.organization_id, product_id: productId,
+            barcode: bc, is_primary: i === 0, source: 'scan'
           }));
           await db.from('product_barcodes').upsert(aliasRows, {
-            onConflict: 'organization_id,barcode',
-            ignoreDuplicates: true
+            onConflict: 'organization_id,barcode', ignoreDuplicates: true
           });
         }
 
-        const { data: newMovement, error: movementErr } = await db
-          .from('stock_movements').insert({
-            organization_id: profile.organization_id,
-            product_id: productId,
-            invoice_id: invoiceNumber,
-            type: 'in',
-            method: 'manual',
-            quantity: Number(p.qty),
-            performed_by: authUser.id
-          }).select('id').single();
-
+        const { data: newMovement, error: movementErr } = await db.from('stock_movements').insert({
+          organization_id: profile.organization_id, product_id: productId,
+          invoice_id: invoiceNumber, type: 'in', method: 'manual',
+          quantity: Number(p.qty), performed_by: authUser.id
+        }).select('id').single();
         if (movementErr || !newMovement?.id) {
           throw new Error('فشل تسجيل حركة المخزون: ' + (movementErr?.message || 'no id'));
         }
 
-        const { error: logErr } = await db
-          .from('operation_logs').insert({
-            organization_id: profile.organization_id,
-            operation_type: 'add',
-            entity_type: 'stock_movement',
-            product_id: productId,
-            supplier_id: finalSupplierId,
-            movement_id: newMovement.id,
-            performed_by: authUser.id,
-            field_name: null,
-            old_value: null,
-            new_value: {
-              quantity: Number(p.qty),
-              invoice_number: invoiceNumber
-            }
-          });
+        const { error: logErr } = await db.from('operation_logs').insert({
+          organization_id: profile.organization_id, operation_type: 'add',
+          entity_type: 'stock_movement', product_id: productId,
+          supplier_id: finalSupplierId, movement_id: newMovement.id,
+          performed_by: authUser.id, field_name: null, old_value: null,
+          new_value: { quantity: Number(p.qty), invoice_number: invoiceNumber }
+        });
         if (logErr) throw new Error('سجل التقارير: ' + logErr.message);
 
         itemResults.push({
@@ -1215,37 +1095,26 @@ document.addEventListener('DOMContentLoaded', async () => {
       const totalQty = addedProducts.reduce((s, p) => s + Number(p.qty), 0);
       const totalValue = addedProducts.reduce((s, p) => s + Number(p.qty) * Number(p.price), 0);
 
-      const { data: newInvoice, error: invoiceErr } = await db
-        .from('invoices').insert({
-          invoice_number: invoiceNumber,
-          organization_id: profile.organization_id,
-          supplier_id: finalSupplierId,
-          created_by: authUser.id,
-          total_qty: totalQty,
-          total_value: totalValue
-        }).select().single();
+      const { data: newInvoice, error: invoiceErr } = await db.from('invoices').insert({
+        invoice_number: invoiceNumber, organization_id: profile.organization_id,
+        supplier_id: finalSupplierId, created_by: authUser.id,
+        total_qty: totalQty, total_value: totalValue
+      }).select().single();
       if (invoiceErr) throw new Error(tr('prod_add_err_invoice') + ' ' + invoiceErr.message);
 
       const invoiceItems = itemResults.map(r => ({
-        invoice_id: newInvoice.id,
-        product_id: r.productId,
-        product_name: r.name,
-        qty: r.qty,
-        price: r.price,
-        total: r.qty * r.price
+        invoice_id: newInvoice.id, product_id: r.productId,
+        product_name: r.name, qty: r.qty, price: r.price, total: r.qty * r.price
       }));
-
       const { error: itemsErr } = await db.from('invoice_items').insert(invoiceItems);
       if (itemsErr) throw new Error(tr('prod_add_err_items') + ' ' + itemsErr.message);
 
       if (typeof notifyOrganization === 'function') {
         try {
           await notifyOrganization({
-            orgId: profile.organization_id,
-            title: tr('prod_add_notif_title'),
+            orgId: profile.organization_id, title: tr('prod_add_notif_title'),
             message: `${profile.full_name || tr('prod_detail_user')} ${tr('prod_add_notif_msg')} ${invoiceNumber} (${totalQty} - ${totalValue.toFixed(2)})`,
-            type: 'success',
-            link: `/invoice.html?id=${encodeURIComponent(invoiceNumber)}`,
+            type: 'success', link: `/invoice.html?id=${encodeURIComponent(invoiceNumber)}`,
             userName: profile.full_name || null
           });
         } catch (notifErr) {}
